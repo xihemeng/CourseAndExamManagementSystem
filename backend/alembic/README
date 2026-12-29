@@ -1,0 +1,4 @@
+Run Alembic from backend/ with the virtual environment activated.
+The application and Alembic both use app.db.session.engine.
+APP_ENV defaults to development. Use test for the independent test database.
+Review both migration directions before upgrading. See ../../README.md.

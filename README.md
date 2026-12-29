@@ -1,8 +1,8 @@
 # 课程与考试管理系统
 
-当前完成 Gate 0 和 Gate 1 的本地环境搭建。Docker Desktop 运行 PostgreSQL 16 和 Redis 7。PostgreSQL 的开发库 `exam` 和测试库 `exam_test` 均已启用 `vector`。前后端目录现为骨架，暂时没有可打开的网页或 API。
+已完成 Gate 0～2。Docker Desktop 运行 PostgreSQL 16 和 Redis 7。开发库 `exam` 与测试库 `exam_test` 均已启用 `vector`，并通过 Alembic 建立 10 张业务表。现在可以在本机运行数据库测试。账号、API 与网页留到后续阶段。
 
-[开发计划](BasicSystemDevelopment.md) · [Gate 1 零基础教程](docs/tutorials/gate-01.md) · [Gate 0 和 Gate 1 验收记录](docs/verification/gate-00-01.md)
+[开发计划](BasicSystemDevelopment.md) · [Gate 1 环境教程](docs/tutorials/gate-01.md) · [Gate 2 数据库教程](docs/tutorials/gate-02.md) · [Gate 0～1 验收](docs/verification/gate-00-01.md) · [Gate 2 验收](docs/verification/gate-02.md)
 
 ## 先把环境跑起来
 
@@ -49,6 +49,43 @@ git ls-files -- .env
 
 两项服务应显示 `Up` 和 `(healthy)`，两次 `\dx` 均应包含 `vector`，Redis 应返回 `PONG`。最后两条命令分别应显示忽略规则和空输出。完整示例见[验收记录](docs/verification/gate-00-01.md)。
 
+## Gate 2 安装与迁移
+
+先按上文完成首次初始化。在项目根目录的 PowerShell 中执行以下命令。已有 `backend/.venv` 时可跳过创建步骤。
+
+```powershell
+Set-Location .\backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pip check
+alembic heads
+```
+
+本阶段的迁移文件已在仓库中，无需再执行 `alembic init` 或 `revision`。首次迁移前，打开[初始脚本](backend/alembic/versions/5dd02f7906ec_init_schema.py)，核对 `upgrade()` 的表、约束和索引，以及 `downgrade()` 的删表顺序。确认后在同一终端执行。
+
+```powershell
+$previousEnv = $env:APP_ENV
+try {
+    foreach ($environment in 'development', 'test') {
+        $env:APP_ENV = $environment
+        alembic upgrade head
+        if ($LASTEXITCODE -ne 0) { throw "$environment 迁移失败" }
+        alembic current
+        if ($LASTEXITCODE -ne 0) { throw "$environment 版本检查失败" }
+        alembic check
+        if ($LASTEXITCODE -ne 0) { throw "$environment 模型与数据库不一致" }
+    }
+} finally {
+    $env:APP_ENV = $previousEnv
+}
+pytest -q
+```
+
+Gate 2 两次 `current` 都应显示 `5dd02f7906ec (head)`，两次 `check` 都应显示 `No new upgrade operations detected.`。以后打开新终端，启动容器后进入 `backend/`，激活虚拟环境即可运行 `pytest -q`。退出时用 `deactivate`，再用 `Set-Location ..` 回到项目根目录。
+
+**日常启动不需要回滚。** 初始迁移的 `downgrade()` 会删除业务表及其中全部记录。本次仅在空测试库做过回滚与重建，见[实际输出](docs/verification/gate-02.md)。想练习如何撤销一次写入，可以运行[教程中的事务实验](docs/tutorials/gate-02.md)。
+
 ## 地址与配置
 
 | 用途 | Windows 上的地址 | 配置项 |
@@ -57,7 +94,8 @@ git ls-files -- .env
 | 自动化测试库 | `localhost:5432/exam_test` | `TEST_DATABASE_URL` |
 | Redis | `localhost:6379/0` | `REDIS_URL` |
 
-- `POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB` 用于 PostgreSQL 首次初始化。两条连接串预留 SQLAlchemy 的 `postgresql+psycopg` 驱动写法。Gate 2 再安装驱动和迁移工具。
+- `POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB` 用于 PostgreSQL 首次初始化。后端和 Alembic 都从项目根目录的 `.env` 读取 `postgresql+psycopg` 连接串，同名环境变量优先。
+- 默认 `APP_ENV=development`。设为 `test` 时只使用 `TEST_DATABASE_URL`，缺失、空值或与开发库同名都会停止。pytest 在收集用例前自动设为 `test`，每个数据库用例结束时回滚。切换环境应在启动 Python 进程前完成。
 - `JWT_SECRET`、`JWT_EXPIRE_MINUTES` 和 `SEED_PASSWORD` 供 Gate 3 使用。模板将登录有效期预设为 60 分钟。当前没有创建应用账号。
 - 请妥善保留本机 `.env`。Git 只跟踪 `.env.example`。已有数据卷沿用初始化时的数据库密码，单独修改或重新生成 `.env` 无法替服务器改密。遇到密码不符，先检查原配置和同名系统环境变量。
 
@@ -97,7 +135,9 @@ Get-CimInstance Win32_Service -Filter "Name='postgresql-x64-17'" |
 | --- | --- |
 | [docker-compose.yml](docker-compose.yml) | 镜像、端口、数据卷、健康检查 |
 | [backend/scripts/init_dev.py](backend/scripts/init_dev.py) | 生成配置、启动、建库和验证 |
-| [backend/requirements.txt](backend/requirements.txt) | 后端依赖清单，Gate 2 开始填入 |
-| [backend/app/](backend/app/) 和 [backend/tests/](backend/tests/) | 预留应用代码和自动化测试 |
+| [backend/requirements.txt](backend/requirements.txt) | 后端依赖版本 |
+| [配置](backend/app/core/config.py) 和 [会话](backend/app/db/session.py) | 按环境选择数据库，创建引擎与会话工厂 |
+| [模型](backend/app/models/) 和 [迁移](backend/alembic/) | 查看表结构、约束和建表顺序 |
+| [backend/tests/](backend/tests/) | 配置保护、数据库约束和事务隔离测试 |
 | [frontend/](frontend/) | Gate 7 开始接入网页 |
 | [docs/tutorials/](docs/tutorials/) | 从 Gate 1 起，每阶段一份入门教程，结合项目代码、动手练习和面试常见问题 |
