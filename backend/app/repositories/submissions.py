@@ -1,4 +1,3 @@
-from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import and_, delete, func, or_, select
@@ -48,19 +47,41 @@ def answers(db: Session, submission_id: int):
     ).all()
 
 
-def roster(db: Session, task: Assignment, cutoff: datetime, class_id: int | None):
-    query = (
-        select(Enrollment, User, Submission)
-        .join(User, User.id == Enrollment.student_id)
+def roster_query():
+    """One row per required student and task, even if no paper was submitted."""
+    return (
+        select(Enrollment, Submission)
+        .select_from(Assignment)
+        .join(
+            Enrollment,
+            and_(
+                Enrollment.course_id == Assignment.course_id,
+                # PostgreSQL LEAST ignores a NULL closed_at, matching assignments.deadline.
+                Enrollment.enrolled_at < func.least(Assignment.ends_at, Assignment.closed_at),
+                or_(
+                    Assignment.target_class_id.is_(None),
+                    Assignment.target_class_id == Enrollment.class_id,
+                ),
+            ),
+        )
         .outerjoin(
             Submission,
-            and_(Submission.student_id == User.id, Submission.assignment_id == task.id),
+            and_(
+                Submission.student_id == Enrollment.student_id,
+                Submission.assignment_id == Assignment.id,
+            ),
         )
-        .where(Enrollment.course_id == task.course_id, Enrollment.enrolled_at < cutoff)
+    )
+
+
+def roster(db: Session, task: Assignment, class_id: int | None):
+    query = (
+        roster_query()
+        .join(User, User.id == Enrollment.student_id)
+        .with_only_columns(Enrollment, User, Submission)
+        .where(Assignment.id == task.id, Assignment.course_id == task.course_id)
         .order_by(Enrollment.class_id, User.username)
     )
-    if task.target_class_id is not None:
-        query = query.where(Enrollment.class_id == task.target_class_id)
     if class_id is not None:
         query = query.where(Enrollment.class_id == class_id)
     return db.execute(query).all()
@@ -86,31 +107,26 @@ def grading_counts(db: Session, assignment_id: int) -> tuple[int, int]:
     return total, pending
 
 
+def published_query(student_id: int):
+    return roster_query().where(
+        Enrollment.student_id == student_id,
+        Submission.status == "graded",
+        Assignment.published_at.is_not(None),
+        Assignment.grades_published_at.is_not(None),
+    )
+
+
 def published_grades(db: Session, student_id: int):
     return db.execute(
-        select(
+        published_query(student_id)
+        .join(SubmissionAnswer, SubmissionAnswer.submission_id == Submission.id)
+        .join(Question, Question.id == SubmissionAnswer.question_id)
+        .with_only_columns(
             Assignment,
             Submission,
             SubmissionAnswer,
             Question,
             func.sum(Question.max_score).over(partition_by=Submission.id),
-        )
-        .join(Submission, Submission.assignment_id == Assignment.id)
-        .join(SubmissionAnswer, SubmissionAnswer.submission_id == Submission.id)
-        .join(Question, Question.id == SubmissionAnswer.question_id)
-        .join(
-            Enrollment,
-            and_(Enrollment.course_id == Assignment.course_id, Enrollment.student_id == student_id),
-        )
-        .where(
-            Submission.student_id == student_id,
-            Submission.status == "graded",
-            Assignment.published_at.is_not(None),
-            Assignment.grades_published_at.is_not(None),
-            or_(
-                Assignment.target_class_id.is_(None),
-                Assignment.target_class_id == Enrollment.class_id,
-            ),
         )
         .order_by(Assignment.grades_published_at.desc(), Assignment.id.desc(), Question.position)
     ).all()

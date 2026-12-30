@@ -49,6 +49,16 @@ def owned_task(
     return task
 
 
+def owned_class_task(
+    db: Session, teacher: User, task_id: int, class_id: int | None
+) -> Assignment:
+    task = owned_task(db, teacher, task_id)
+    courses.check_class(db, task.course_id, class_id)
+    if class_id is not None and task.target_class_id not in (None, class_id):
+        raise Forbidden("该任务不面向指定班级")
+    return task
+
+
 def check_student(
     db: Session, student: User, task: Assignment, *, lock: bool = False
 ) -> Enrollment:

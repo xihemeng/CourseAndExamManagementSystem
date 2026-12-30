@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import API_PREFIX
+from app.api.analysis import router as analysis_router
 from app.api.assignments import router as assignment_router
 from app.api.auth import router as auth_router
 from app.api.courses import router as course_router
@@ -78,7 +79,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.add_exception_handler(Exception, unexpected_error)
     app.include_router(auth_router, prefix=API_PREFIX, responses={422: {"model": ErrorResponse}})
-    for router in (course_router, assignment_router, submission_router):
+    for router in (course_router, assignment_router, submission_router, analysis_router):
         app.include_router(
             router,
             prefix=API_PREFIX,

@@ -1,10 +1,10 @@
 # 课程与考试管理系统
 
-已完成 Gate 0～4。Docker Desktop 运行 PostgreSQL 16 和 Redis 7，Windows 上的 FastAPI 后端提供注册登录、建课选课、作业与测试、阅卷和成绩查询。初始化开发库后可用基础账号在 [Swagger](http://127.0.0.1:8000/docs) 完成[师生演示](#gate-4-从建课到查分)。业务网页从 Gate 7 开始接入。
+已完成 Gate 0～5。Docker Desktop 运行 PostgreSQL 16 和 Redis 7，Windows 上的 FastAPI 后端提供注册登录、建课选课、作业与测试、阅卷、成绩查询和教学分析。初始化开发库后可用基础账号在 [Swagger](http://127.0.0.1:8000/docs) 完成[师生演示](#gate-4-从建课到查分)和[三类分析核对](#5-核对试题个人和班级分析gate-5)。业务网页从 Gate 7 开始接入。
 
-[开发计划](BasicSystemDevelopment.md) · [Gate 1 环境教程](docs/tutorials/gate-01.md) · [Gate 2 数据库教程](docs/tutorials/gate-02.md) · [Gate 3 登录与权限教程](docs/tutorials/gate-03.md) · [Gate 4 交卷与批改教程](docs/tutorials/gate-04.md)
+[开发计划](BasicSystemDevelopment.md) · [Gate 1 环境教程](docs/tutorials/gate-01.md) · [Gate 2 数据库教程](docs/tutorials/gate-02.md) · [Gate 3 登录与权限教程](docs/tutorials/gate-03.md) · [Gate 4 交卷与批改教程](docs/tutorials/gate-04.md) · [Gate 5 分析教程](docs/tutorials/gate-05.md)
 
-验收记录可按阶段查看 [Gate 0～1](docs/verification/gate-00-01.md)、[Gate 2](docs/verification/gate-02.md)、[Gate 3](docs/verification/gate-03.md)、[Gate 4](docs/verification/gate-04.md)。
+验收记录可按阶段查看 [Gate 0～1](docs/verification/gate-00-01.md)、[Gate 2](docs/verification/gate-02.md)、[Gate 3](docs/verification/gate-03.md)、[Gate 4](docs/verification/gate-04.md)、[Gate 5](docs/verification/gate-05.md)。
 
 ## 先把环境跑起来
 
@@ -219,6 +219,25 @@ student1 在 `POST /assignments/{id}/submissions` 的 `id` 填任务 ID。此接
 
 提交窗口以服务端时间为准，含开始时刻，不含实际截止时刻。实际截止时刻及之后选课的学生在本人任务列表中显示 `not_required`，不计入应交名单。作业附件保存在 `backend/uploads/`，通过身份校验后才可下载。详细规则和回滚实验见 [Gate 4 教程](docs/tutorials/gate-04.md)。
 
+### 5. 核对试题、个人和班级分析（Gate 5）
+
+沿用上面新建的课程和两项任务，无需新增依赖或迁移。在 Swagger 展开 **教学分析**，路径仍省略 `/api/v1`。使用第 1 步查到的课程 ID、班级 ID 和第 2 步记下的任务 ID。表中每个参数都必填，`class_id` 填数字 ID，班级代码 C01、C02 仅供查找。
+
+| 身份 | 操作 | 按上面的评分核对 |
+| --- | --- | --- |
+| teacher1 | `GET /assignments/{id}/analysis/questions?class_id=…`，`id` 填作业 ID，选一班 | 按题号返回两行。每题 `answer_count=1`，`avg_score` 依次为 6、3，`correct_rate` 为 1、0。第二题 3/4 分计入均分。样本不足，两题 `discrimination` 都为 `null` |
+| teacher1 | `GET /courses/{id}/analysis?class_id=…&assignment_id=…`，`id` 填课程 ID，选一班和作业 | `required_count=1`、`missing_count=0`、`pending_count=0`、`graded_count=1`，`avg_score=9`。9/10 落入 `[90,100]`，`weak_knowledge_points` 第一项是函数 |
+| teacher1 | 两个接口都换成二班，仍查作业 | 应交 1、未交 1，五段人数全为 0，均分为 `null`，薄弱知识点为空数组。两题 `answer_count=0`，均分、正确率和区分度均为 `null` |
+| teacher1 | 两个接口都换成一班和测试 | 逐题均分为 5、0，正确率为 1、0。班级均分 5，5/10 落入 `[0,60)`。测试改查二班，或换 teacher2 查这门课，返回 403 |
+| student1 | `GET /students/me/analysis?course_id=…`，填课程 ID | `knowledge_points` 中循环两题全对，函数两题均未得满分，正确率分别为 1、0。`trend` 按 `starts_at` 升序，同一时刻按任务 ID 升序。对照 `assignment_id`，作业和测试的 `total_score / max_score` 分别为 9/10 和 5/10，`score_rate` 为 0.9 和 0.5 |
+| student2 | 同一个人接口、同一门课 | 已选课但没有本人成绩，两个数组均为空。未选课学生访问返回 403 |
+
+也可在第 4 步公布前先查一次。教师能看到待批改人数和已批改答卷的统计值。即使教师已打分，学生的两个数组中也不会出现尚未公布的成绩。公布后，可按趋势中的 `assignment_id` 查 `GET /assignments/{id}/submissions/me`，用逐题 `is_correct` 核对知识点统计。
+
+**读数规则**　正确率和得分率使用 0～1 的比例，0.5 表示 50%。区分度为高、低分组正确率之差，范围 -1～1。每组取已批改人数的 27% 向下取整。组为空或任一分界线拆开同分答卷时返回 `null`。分布按未取整的百分比统计，依次为 `[0,60)`、`[60,70)`、`[70,80)`、`[80,90)`、`[90,100]`。所有字段的类型和可空性见 [OpenAPI](http://127.0.0.1:8000/openapi.json)。
+
+**独立验算**　在已激活虚拟环境的 `backend/` 执行 `pytest -q tests/test_analysis.py`。该测试在 `exam_test` 建立四人样例，用例结束时回滚。样例的一班应交 3 人、未交 1 人、均分 80，两题正确率为 100% 和 50%，二班均分 20。手动演示的两名基础学生与这套样例分开，详见[计算过程](docs/tutorials/gate-05.md)。
+
 ## 地址与配置
 
 | 用途 | Windows 上的默认地址 | 配置项 |
@@ -278,6 +297,7 @@ Get-CimInstance Win32_Service -Filter "Name='postgresql-x64-17'" |
 | [初始化账号](backend/scripts/seed.py) 和 [认证工具](backend/app/core/security.py) | 演示数据、bcrypt、JWT |
 | [应用入口](backend/app/main.py)、[路由](backend/app/api/) 和 [依赖](backend/app/api/deps.py) | HTTP 接口、会话、身份与角色校验 |
 | [业务层](backend/app/services/)、[数据访问](backend/app/repositories/) 和 [请求响应模型](backend/app/schemas/) | 课程归属、任务状态、提交和批改事务、数据库查询、输入与输出字段 |
-| [backend/tests/](backend/tests/) | 配置、数据库、登录、权限、初始化、师生业务与并发测试 |
+| [分析查询](backend/app/repositories/analysis.py)、[分析服务](backend/app/services/analysis.py) 和 [响应模型](backend/app/schemas/analysis.py) | 班级范围、逐题聚合、区分度、个人趋势、分数段及知识点排行 |
+| [backend/tests/](backend/tests/) | 配置、数据库、登录、权限、初始化、师生业务、并发与分析测试 |
 | [frontend/](frontend/) | Gate 7 开始接入网页 |
 | [docs/tutorials/](docs/tutorials/) | 从 Gate 1 起，每阶段一份入门教程，结合项目代码、动手练习和面试常见问题 |

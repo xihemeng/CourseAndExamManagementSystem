@@ -132,10 +132,7 @@ def attachment(db: Session, user: User, paper_id: int) -> Path:
 def roster(
     db: Session, teacher: User, task_id: int, class_id: int | None
 ) -> list[GradeEntry]:
-    task = assignments.owned_task(db, teacher, task_id)
-    courses.check_class(db, task.course_id, class_id)
-    if class_id is not None and task.target_class_id not in (None, class_id):
-        raise Forbidden("该任务不面向指定班级")
+    task = assignments.owned_class_task(db, teacher, task_id, class_id)
     return [
         GradeEntry(
             **courses.student_info(row, student).model_dump(),
@@ -146,7 +143,7 @@ def roster(
             total_score=paper.total_score if paper else None,
             graded_at=paper.graded_at if paper else None,
         )
-        for row, student, paper in repo.roster(db, task, assignments.deadline(task), class_id)
+        for row, student, paper in repo.roster(db, task, class_id)
     ]
 
 
