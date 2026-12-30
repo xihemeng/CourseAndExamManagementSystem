@@ -1,10 +1,58 @@
 # 课程与考试管理系统
 
-已完成 Gate 0～7。Docker Desktop 运行 PostgreSQL 16 和 Redis 7，宿主机运行 FastAPI 和 React。首次体验请先启动 [Gate 6 独立演示库](#gate-6-独立演示库)和后端，再打开 [Gate 7 业务网页](#gate-7-浏览器验收)，从建课、选课到查分和分析走完师生流程。也可用开发库的基础账号在 [Swagger](http://127.0.0.1:8000/docs) 完成[接口演示](#gate-4-从建课到查分)。
+首次体验推荐使用 [Gate 8 全容器模式](#gate-8-全容器模式)，在本机浏览器完成[建课、选课、交卷、批改和分析](#gate-7-浏览器验收)。开发时也可以只用 Docker 运行 PostgreSQL 和 Redis，在宿主机启动 [FastAPI](#gate-6-独立演示库) 和 [React](#gate-7-浏览器验收)，在 [Swagger](http://127.0.0.1:8000/docs) 完成[接口演示](#gate-4-从建课到查分)。
 
 [开发计划](BasicSystemDevelopment.md) · [Gate 1 环境教程](docs/tutorials/gate-01.md) · [Gate 2 数据库教程](docs/tutorials/gate-02.md) · [Gate 3 登录与权限教程](docs/tutorials/gate-03.md) · [Gate 4 交卷与批改教程](docs/tutorials/gate-04.md) · [Gate 5 分析教程](docs/tutorials/gate-05.md) · [Gate 6 演示教程](docs/tutorials/gate-06.md) · [Gate 7 前端教程](docs/tutorials/gate-07.md)
 
 验收记录可按阶段查看 [Gate 0～1](docs/verification/gate-00-01.md)、[Gate 2](docs/verification/gate-02.md)、[Gate 3](docs/verification/gate-03.md)、[Gate 4](docs/verification/gate-04.md)、[Gate 5](docs/verification/gate-05.md)、[Gate 6](docs/verification/gate-06.md)、[Gate 7](docs/verification/gate-07.md)。
+
+## Gate 8 全容器模式
+
+打开 Docker Desktop，使用 Linux 容器，在项目根目录运行以下 PowerShell 命令。首次生成配置需要 Python 标准库，已有本机 `.env` 可跳过第一条。请保留原密码和数据卷。若宿主机的 PostgreSQL 已占用 5432，先按[端口说明](#日常启停与端口切换)调整配置。
+
+```powershell
+python backend/scripts/init_dev.py
+docker compose --profile full up -d --build --wait --wait-timeout 150
+docker compose --profile full ps
+docker compose --profile full exec -T backend python -m scripts.seed --demo
+```
+
+四项服务均应显示 healthy。打开 [课序](http://127.0.0.1:8080)，按 [Gate 7 操作步骤](#gate-7-浏览器验收)使用 `teacher1`、`student1`、`student2` 和本机 `.env` 中的 `SEED_PASSWORD` 登录，跳过手动启动后端、Vite 的步骤。重复初始化保留已有账号、课程、答卷和成绩。若 8080 已被占用，在 `.env` 设置 `WEB_PORT` 后重新执行启动命令，并相应修改浏览器地址。
+
+- Compose 等待数据库和 Redis 健康。后端连接 `db:5432` 与 `redis:6379`，按需创建 `exam_demo`、启用并确认 `vector`、运行已有 Alembic 迁移，成功后才启动 Uvicorn。失败时用 `docker compose --profile full logs --tail 80 backend` 查看原因。
+- 前端使用 Node.js 24 构建，由 Nginx 提供静态文件和单页路由，把同源 `/api/` 请求转发给 `backend:8000`。后端不单独占用宿主机的 8000 端口。
+- PostgreSQL 使用 `pgdata`，附件映射到宿主机 `backend/uploads/`。两种启动模式可以读取同一演示库的附件。备份时一并保留数据库和附件目录。原生 Linux 上先执行 `mkdir -p backend/uploads`，确保当前用户能写入，并在启动前执行 `export APP_UID=$(id -u)`。Windows Docker Desktop 使用默认值即可。
+
+### 复验浏览器流程与附件持久化
+
+本机需要 Node.js 24 和 Edge。在项目根目录执行，记录脚本输出中的**作业**路径。脚本每次新建一门验收课，详见[自动复验](#自动复验)。
+
+```powershell
+$env:UI_URL = 'http://127.0.0.1:8080'
+npm --prefix frontend ci
+npm --prefix frontend run verify
+$env:CHECK_PATH = Read-Host '输入上一步作业路径，例如 /tasks/19'
+try {
+    docker compose --profile full up -d --force-recreate --no-deps --wait backend frontend
+    if ($LASTEXITCODE -ne 0) { throw '应用容器重建失败' }
+    npm --prefix frontend run verify
+} finally {
+    Remove-Item Env:CHECK_PATH, Env:UI_URL
+}
+```
+
+再次出现同一份 `download verified submission-编号.bin` 表示重建后仍能下载且内容一致。只想从网页验证时，先上传一份作业附件，重建应用容器，重新登录并下载原答卷的附件核对。
+
+### 切换到宿主机开发与 CI
+
+```powershell
+docker compose --profile full stop frontend backend
+docker compose up -d --wait db redis
+```
+
+此时按下文的宿主机步骤启动 FastAPI 与 Vite。再次切回容器模式时运行 `docker compose --profile full up -d --build --wait`。要停止全部服务并保留数据，运行 `docker compose --profile full stop`。
+
+[GitHub Actions](.github/workflows/ci.yml) 在推送及拉取请求时运行三项检查。后端在临时 PostgreSQL 16 服务中对 `exam_test` 启用 vector、迁移并运行 pytest 和 Ruff。前端执行 `npm ci`、ESLint 和生产构建。全容器检查从空卷启动服务，验证初始化、上传目录权限、前端深层路由和 API 代理。CI 不读取本机配置和数据。
 
 ## 先把环境跑起来
 
