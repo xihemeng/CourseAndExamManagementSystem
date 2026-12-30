@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -24,7 +24,7 @@ def _postgres_url(value: SecretStr | None, name: str) -> URL:
     return url
 
 
-class Settings(BaseSettings):
+class ProjectSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=ROOT / ".env",
         env_file_encoding="utf-8",
@@ -33,6 +33,18 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "test"] = "development"
+
+
+class AuthSettings(ProjectSettings):
+    jwt_secret: SecretStr = Field(min_length=32)
+    jwt_expire_minutes: int = Field(default=60, gt=0)
+
+
+class SeedSettings(ProjectSettings):
+    seed_password: SecretStr
+
+
+class Settings(ProjectSettings):
     database_url: SecretStr
     test_database_url: SecretStr | None = None
 

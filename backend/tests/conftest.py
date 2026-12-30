@@ -1,4 +1,5 @@
 import os
+import secrets
 from collections.abc import Iterator
 
 import pytest
@@ -7,6 +8,8 @@ from sqlalchemy.orm import Session
 
 # Set this before test collection can import app.db.session and create its engine.
 os.environ["APP_ENV"] = "test"
+os.environ["JWT_SECRET"] = secrets.token_hex(32)
+os.environ["JWT_EXPIRE_MINUTES"] = "60"
 
 
 @pytest.fixture
