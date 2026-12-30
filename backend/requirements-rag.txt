@@ -1,0 +1,8 @@
+# BAAI/bge-base-zh-v1.5 f03589ceff5aac7111bd60cfc7d497ca17ecac65
+# BAAI/bge-reranker-base 2cfc18c9415c912f9d8155881c133215df768a70
+torch==2.6.0
+transformers==4.54.0
+tokenizers==0.21.2
+safetensors==0.5.3
+huggingface-hub==0.34.1
+sentencepiece==0.2.1

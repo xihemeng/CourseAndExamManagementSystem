@@ -41,6 +41,31 @@ class AuthSettings(ProjectSettings):
     jwt_expire_minutes: int = Field(default=60, gt=0)
 
 
+class RagSettings(ProjectSettings):
+    rag_enabled: bool = False
+    rag_device: Literal["auto", "cuda", "cpu"] = "auto"
+    rag_model_dir: Path = ROOT.parent / "rag-models"
+    rag_retriever: Literal["bge", "mock"] = "bge"
+    rag_llm_mode: Literal["off", "mock", "online"] = "off"
+    rag_allow_external: bool = False
+    redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
+    rag_per_minute: int = Field(default=12, ge=1)
+    rag_daily_budget_fen: int = Field(default=100, ge=0)
+    rag_retention_days: int = Field(default=30, ge=1)
+    llm_base_url: str = "https://api.deepseek.com"
+    llm_model: str = Field(default="deepseek-flash", max_length=120)
+    llm_api_key: SecretStr = SecretStr("")
+
+    @model_validator(mode="after")
+    def offline_tests(self):
+        if self.app_env == "test":
+            self.rag_llm_mode = "mock"
+        if self.rag_llm_mode != "online":
+            self.rag_allow_external = False
+            self.llm_api_key = SecretStr("")
+        return self
+
+
 class SeedSettings(ProjectSettings):
     seed_password: SecretStr
     seed_admin_password: SecretStr
