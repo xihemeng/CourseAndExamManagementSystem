@@ -19,6 +19,8 @@ dist/
 
 # Local files and editor settings
 uploads/
+rag-models/
+.rag-debug/
 *.log
 .idea/
 .vscode/

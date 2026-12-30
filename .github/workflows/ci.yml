@@ -81,7 +81,7 @@ jobs:
 
   full:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,3 +98,36 @@ jobs:
           docker compose --profile full exec -T backend python -m scripts.seed --demo
           curl -fsS http://127.0.0.1:8080/tasks/1 | grep -q 'id="root"'
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/auth/me)" = 401
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Verify course Q&A on the ephemeral demo with local fixtures
+        env:
+          UI_URL: http://127.0.0.1:8080
+          RAG_RETRIEVER: mock
+          RAG_LLM_MODE: mock
+          RAG_ALLOW_EXTERNAL: "false"
+          LLM_API_KEY: ""
+        run: |
+          compose=(docker compose -f docker-compose.yml -f docker-compose.rag.yml --profile full)
+          "${compose[@]}" up -d --wait --build
+          "${compose[@]}" exec -T backend python -m scripts.seed_rag --demo
+          cd frontend
+          npm ci
+          npx playwright install --with-deps chromium
+          for user in teacher1 student1 student2; do
+            export "${user^^}_PASSWORD=$(openssl rand -hex 18)"
+          done
+          node --env-file=../.env --input-type=module <<'JS'
+          for (const username of ["teacher1","student1","student2"]) {
+            const password = username === "teacher1" ? process.env.SEED_TEACHER1_PASSWORD : process.env.SEED_PASSWORD;
+            const base = process.env.UI_URL + "/api/v1/auth/";
+            const token = await (await fetch(base+"login", {method:"POST",body:new URLSearchParams({username,password})})).json();
+            const changed = await fetch(base+"password", {method:"POST",headers:{"Authorization":"Bearer "+token.access_token, "Content-Type":"application/json"},
+              body:JSON.stringify({current_password:password,new_password:process.env[username.toUpperCase()+"_PASSWORD"]})});
+            if (!changed.ok) throw new Error("Demo password setup failed");
+          }
+          JS
+          npm run verify:rag

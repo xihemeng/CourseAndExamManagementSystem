@@ -1,5 +1,7 @@
 # 课程与考试管理系统
 
+**课程知识库和学生答疑**默认关闭。开通后，教师从课程卡上传讲义、核对分块并发布，学生从已选课进入多轮答疑。可先按[离线演示教程](docs/tutorials/rag-gate-08.md)试用，无需模型或 API 密钥。[验收记录](docs/verification/rag-gate-08.md)区分了模拟演示和真实模型测试。
+
 首次体验推荐使用 [Gate 8 全容器模式](#gate-8-全容器模式)，在本机浏览器完成[建课、选课、交卷、批改和分析](#gate-7-浏览器验收)。开发时也可以只用 Docker 运行 PostgreSQL 和 Redis，在宿主机启动 [FastAPI](#gate-6-独立演示库) 和 [React](#gate-7-浏览器验收)，在 [Swagger](http://127.0.0.1:8000/docs) 完成[接口演示](#gate-4-从建课到查分)。
 
 [开发计划](BasicSystemDevelopment.md) · [Gate 1 环境教程](docs/tutorials/gate-01.md) · [Gate 2 数据库教程](docs/tutorials/gate-02.md) · [Gate 3 登录与权限教程](docs/tutorials/gate-03.md) · [Gate 4 交卷与批改教程](docs/tutorials/gate-04.md) · [Gate 5 分析教程](docs/tutorials/gate-05.md) · [Gate 6 演示教程](docs/tutorials/gate-06.md) · [Gate 7 前端教程](docs/tutorials/gate-07.md)

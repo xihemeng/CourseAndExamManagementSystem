@@ -1,0 +1,24 @@
+# Apply together with docker-compose.yml and --profile full.
+services:
+  backend:
+    build:
+      args:
+        RAG_RETRIEVER: ${RAG_RETRIEVER:-bge}
+    environment:
+      RAG_ENABLED: "true"
+      RAG_RETRIEVER: ${RAG_RETRIEVER:-bge}
+      RAG_DEVICE: cpu
+      RAG_MODEL_DIR: /models
+      RAG_LLM_MODE: ${RAG_LLM_MODE:-off}
+      RAG_ALLOW_EXTERNAL: ${RAG_ALLOW_EXTERNAL:-false}
+      RAG_PER_MINUTE: ${RAG_PER_MINUTE:-12}
+      RAG_DAILY_BUDGET_FEN: ${RAG_DAILY_BUDGET_FEN:-100}
+      RAG_RETENTION_DAYS: ${RAG_RETENTION_DAYS:-30}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-flash}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+    volumes:
+      - type: bind
+        source: ${RAG_MODEL_DIR:-../rag-models}
+        target: /models
+        read_only: true
