@@ -9,7 +9,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | `frontend/package.json`、`package-lock.json`、`index.html`、`vite.config.ts`、`tsconfig.json`、`eslint.config.js` | 开发代理、构建、类型检查和验收命令 |
-| `frontend/src/api/client.ts`、`schema.d.ts` | 统一地址、令牌、异常处理、OpenAPI 类型 |
+| `frontend/src/api/client.ts`、`schema.d.ts`、`frontend/.gitattributes` | 统一地址、令牌、异常处理、OpenAPI 类型。生成文件固定 LF，避免 Windows 检出时自动换行导致类型检查误报 |
 | `frontend/src/main.tsx`、`ui.tsx`、`style.css` | 登录与注册、个人资料、角色路由、加载和失败状态、响应式布局 |
 | `frontend/src/Courses.tsx`、`Tasks.tsx`、`Papers.tsx` | 建课选课、任务编辑发布、交卷、附件、评分和公布 |
 | `frontend/src/Scope.tsx`、`Analytics.tsx` | 联动选择课程、任务和班级，展示三类分析 |

@@ -1,0 +1,2 @@
+# openapi-typescript --check compares the generated text byte for byte.
+src/api/schema.d.ts text eol=lf
