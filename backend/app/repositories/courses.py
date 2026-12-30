@@ -1,10 +1,10 @@
 from datetime import datetime
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import Class, Course, CourseClass, Enrollment, User
+from app.models import Assignment, Class, Course, CourseClass, Enrollment, User
 
 
 def list_classes(db: Session) -> list[Class]:
@@ -13,6 +13,24 @@ def list_classes(db: Session) -> list[Class]:
 
 def get_course(db: Session, course_id: int, *, lock: bool = False) -> Course | None:
     return db.get(Course, course_id, with_for_update=lock)
+
+
+def matching_courses(db: Session, teacher_id: int, name: str, titles: set[str]):
+    """Match by name or published title, including courses without a class or task."""
+    return db.execute(
+        select(Course.id, Assignment.title)
+        .outerjoin(
+            Assignment,
+            and_(
+                Assignment.course_id == Course.id,
+                Assignment.published_at.is_not(None),
+                Assignment.title.in_(titles),
+            ),
+        )
+        .where(
+            Course.teacher_id == teacher_id, or_(Course.name == name, Assignment.id.is_not(None))
+        )
+    ).all()
 
 
 def offers_class(db: Session, course_id: int, class_id: int) -> bool:

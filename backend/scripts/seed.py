@@ -1,13 +1,15 @@
-"""Create development classes and accounts without changing existing passwords."""
+"""Create base accounts or a complete, repeatable course demo."""
 
 import argparse
 
 from sqlalchemy.orm import Session
 
-from app.core.config import SeedSettings, Settings
+from app.core.config import DEMO_DATABASE, SeedSettings, Settings
 from app.core.security import hash_password, validate_password
 from app.db.session import SessionLocal
+from app.models import User
 from app.repositories import users
+from scripts import demo, demo_data
 
 CLASSES = {"C01": "一班", "C02": "二班"}
 ACCOUNTS = (
@@ -19,29 +21,29 @@ ACCOUNTS = (
 )
 
 
-def seed_base(db: Session, password: str) -> tuple[int, int]:
+def _seed_accounts(
+    db: Session, password: str, *, include_demo: bool = False
+) -> tuple[int, int, dict[str, User]]:
     validate_password(password)
     if password == "REPLACE_SEED_PASSWORD":
         raise ValueError("Set SEED_PASSWORD before creating development accounts.")
 
     class_ids = {}
+    people = {}
     added_classes = added_users = 0
-    with db.begin():
-        for code, name in CLASSES.items():
-            group = users.find_class(db, code)
-            if group is None:
-                group = users.insert_class(db, code, name)
-                added_classes += 1
-            class_ids[code] = group.id
+    for code, name in CLASSES.items():
+        group = users.find_class(db, code)
+        if group is None:
+            group = users.insert_class(db, code, name)
+            added_classes += 1
+        class_ids[code] = group.id
 
-        for username, name, role, code in ACCOUNTS:
-            class_id = class_ids[code] if code else None
-            existing = users.find_user(db, username)
-            if existing is not None:
-                if (existing.role, existing.class_id) != (role, class_id):
-                    raise ValueError(f"Conflicting role or class for {username}. No changes saved.")
-                continue
-            created = users.insert_user(
+    accounts = ACCOUNTS + demo_data.EXTRA_ACCOUNTS if include_demo else ACCOUNTS
+    for username, name, role, code in accounts:
+        class_id = class_ids[code] if code else None
+        person = users.find_user(db, username)
+        if person is None:
+            person = users.insert_user(
                 db,
                 username=username,
                 name=name,
@@ -49,25 +51,50 @@ def seed_base(db: Session, password: str) -> tuple[int, int]:
                 role=role,
                 class_id=class_id,
             )
-            if created is None:
+            if person is None:
                 raise ValueError(f"Concurrent registration of {username}. No changes saved.")
             added_users += 1
-    return added_classes, added_users
+        elif (person.role, person.class_id) != (role, class_id):
+            raise ValueError(f"Conflicting role or class for {username}. No changes saved.")
+        people[username] = person
+    return added_classes, added_users, people
+
+
+def seed_base(db: Session, password: str) -> tuple[int, int]:
+    with db.begin():
+        classes, accounts, _ = _seed_accounts(db, password)
+        return classes, accounts
+
+
+def seed_demo(db: Session, password: str) -> dict[str, int]:
+    with db.begin():
+        classes, accounts, people = _seed_accounts(db, password, include_demo=True)
+        return {"classes": classes, "users": accounts, **demo.seed_courses(db, people)}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", action="store_true", required=True, help="create base accounts")
-    parser.parse_args()
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--base", action="store_true", help="create base accounts")
+    mode.add_argument("--demo", action="store_true", help="seed courses and papers in exam_demo")
+    args = parser.parse_args()
     settings = Settings()
     if settings.app_env != "development":
         raise SystemExit("Seed data is only for development. APP_ENV must be development.")
+    if args.demo and settings.sqlalchemy_url.database != DEMO_DATABASE:
+        raise SystemExit(f"--demo requires DATABASE_URL to point to {DEMO_DATABASE}.")
     try:
         with SessionLocal() as db:
-            counts = seed_base(db, SeedSettings().seed_password.get_secret_value())
+            password = SeedSettings().seed_password.get_secret_value()
+            if args.demo:
+                added = seed_demo(db, password)
+            else:
+                classes, accounts = seed_base(db, password)
+                added = {"classes": classes, "users": accounts}
     except ValueError as error:
         raise SystemExit(str(error)) from None
-    print(f"{settings.sqlalchemy_url.database}: added {counts[0]} classes, {counts[1]} users")
+    summary = ", ".join(f"{count} {name}" for name, count in added.items())
+    print(f"{settings.sqlalchemy_url.database}: added {summary}")
 
 
 if __name__ == "__main__":

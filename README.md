@@ -1,10 +1,10 @@
 # 课程与考试管理系统
 
-已完成 Gate 0～5。Docker Desktop 运行 PostgreSQL 16 和 Redis 7，Windows 上的 FastAPI 后端提供注册登录、建课选课、作业与测试、阅卷、成绩查询和教学分析。初始化开发库后可用基础账号在 [Swagger](http://127.0.0.1:8000/docs) 完成[师生演示](#gate-4-从建课到查分)和[三类分析核对](#5-核对试题个人和班级分析gate-5)。业务网页从 Gate 7 开始接入。
+已完成 Gate 0～6。Docker Desktop 运行 PostgreSQL 16 和 Redis 7，Windows 上的 FastAPI 后端提供注册登录、建课选课、作业与测试、阅卷、成绩查询和教学分析。想直接看两班成绩和三类分析，请按 [Gate 6 独立演示库](#gate-6-独立演示库) 启动。也可以用开发库的基础账号在 [Swagger](http://127.0.0.1:8000/docs) 从头完成[师生演示](#gate-4-从建课到查分)。业务网页从 Gate 7 开始接入。
 
-[开发计划](BasicSystemDevelopment.md) · [Gate 1 环境教程](docs/tutorials/gate-01.md) · [Gate 2 数据库教程](docs/tutorials/gate-02.md) · [Gate 3 登录与权限教程](docs/tutorials/gate-03.md) · [Gate 4 交卷与批改教程](docs/tutorials/gate-04.md) · [Gate 5 分析教程](docs/tutorials/gate-05.md)
+[开发计划](BasicSystemDevelopment.md) · [Gate 1 环境教程](docs/tutorials/gate-01.md) · [Gate 2 数据库教程](docs/tutorials/gate-02.md) · [Gate 3 登录与权限教程](docs/tutorials/gate-03.md) · [Gate 4 交卷与批改教程](docs/tutorials/gate-04.md) · [Gate 5 分析教程](docs/tutorials/gate-05.md) · [Gate 6 演示教程](docs/tutorials/gate-06.md)
 
-验收记录可按阶段查看 [Gate 0～1](docs/verification/gate-00-01.md)、[Gate 2](docs/verification/gate-02.md)、[Gate 3](docs/verification/gate-03.md)、[Gate 4](docs/verification/gate-04.md)、[Gate 5](docs/verification/gate-05.md)。
+验收记录可按阶段查看 [Gate 0～1](docs/verification/gate-00-01.md)、[Gate 2](docs/verification/gate-02.md)、[Gate 3](docs/verification/gate-03.md)、[Gate 4](docs/verification/gate-04.md)、[Gate 5](docs/verification/gate-05.md)、[Gate 6](docs/verification/gate-06.md)。
 
 ## 先把环境跑起来
 
@@ -238,16 +238,119 @@ student1 在 `POST /assignments/{id}/submissions` 的 `id` 填任务 ID。此接
 
 **独立验算**　在已激活虚拟环境的 `backend/` 执行 `pytest -q tests/test_analysis.py`。该测试在 `exam_test` 建立四人样例，用例结束时回滚。样例的一班应交 3 人、未交 1 人、均分 80，两题正确率为 100% 和 50%，二班均分 20。手动演示的两名基础学生与这套样例分开，详见[计算过程](docs/tutorials/gate-05.md)。
 
+## Gate 6 独立演示库
+
+先完成上面的环境初始化和 Gate 2 依赖安装。停止原来的 Uvicorn，在项目根目录打开 PowerShell。沿用当前 PostgreSQL 容器和数据卷，给演示单独建库。已有 `exam_demo` 时跳过建库，保留里面的操作记录。
+
+```powershell
+docker compose up -d --wait db redis
+if ($LASTEXITCODE -ne 0) { throw '服务未就绪' }
+$exists = docker compose exec -T db psql -U exam -d exam -Atc "SELECT 1 FROM pg_database WHERE datname='exam_demo'"
+if ($LASTEXITCODE -ne 0) { throw '查询库名失败' }
+if ($exists -ne '1') {
+    docker compose exec -T db createdb -U exam exam_demo
+    if ($LASTEXITCODE -ne 0) { throw '创建演示库失败' }
+}
+docker compose exec -T db psql -U exam -d exam_demo -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS vector;" -c "\dx vector"
+if ($LASTEXITCODE -ne 0) { throw '启用 vector 失败' }
+Set-Location .\backend
+.\.venv\Scripts\Activate.ps1
+```
+
+在同一个终端运行整段命令。用项目配置读取原连接，保留主机、端口和密码，只替换库名。连接串直接赋给当前进程，勿单独打印。沿用 Gate 2 已审核的迁移，无需生成新版本。
+
+```powershell
+$previousEnv = $env:APP_ENV
+$previousUrl = $env:DATABASE_URL
+try {
+    $env:APP_ENV = 'development'
+    $env:DATABASE_URL = python -c "from app.core.config import Settings; print(Settings().sqlalchemy_url.set(database='exam_demo').render_as_string(hide_password=False))"
+    if ($LASTEXITCODE -ne 0) { throw '切换连接失败' }
+    $target = python -c "from app.db.session import engine; c=engine.connect(); print(c.exec_driver_sql('SELECT current_database()').scalar_one()); c.close()"
+    if ($LASTEXITCODE -ne 0 -or $target -ne 'exam_demo') { throw '未连接到演示库' }
+    alembic upgrade head
+    if ($LASTEXITCODE -ne 0) { throw '演示库迁移失败' }
+    alembic current
+    if ($LASTEXITCODE -ne 0) { throw '版本检查失败' }
+    python -m scripts.seed --demo
+    if ($LASTEXITCODE -ne 0) { throw '演示初始化失败' }
+    python -m scripts.seed --demo
+    if ($LASTEXITCODE -ne 0) { throw '重复初始化失败' }
+    uvicorn app.main:app --host 127.0.0.1 --port 8000
+} finally {
+    $env:DATABASE_URL = $previousUrl
+    $env:APP_ENV = $previousEnv
+}
+```
+
+打开 [Swagger](http://127.0.0.1:8000/docs) 重新授权。按 Ctrl+C 停止服务后恢复原环境变量。`.env`、`TEST_DATABASE_URL` 和开发库 `exam` 均保持不变。再次演示只需确保容器已启动，在激活虚拟环境的 `backend/` 终端重跑第二段。
+
+### 1. 确认初始化结果
+
+仅在 `APP_ENV=development` 且目标为 `exam_demo` 时才可执行 `--demo`。从空库开始，两次输出如下。若已在演示库运行过 `--base`，首次只需新增其余 18 名学生。
+
+```text
+exam_demo: added 2 classes, 23 users, 2 courses, 20 enrollments, 6 assignments, 40 submissions
+exam_demo: added 0 classes, 0 users, 0 courses, 0 enrollments, 0 assignments, 0 submissions
+```
+
+初始密码见本机 `.env` 的 `SEED_PASSWORD`。登录方法见 [Gate 3](#在-swagger-中验证)。主课为 **Python 程序设计（演示）**，对照课为 **数据处理基础（演示）**。
+
+| 账号 | 身份和用法 |
+| --- | --- |
+| `admin` | 管理员，查看个人信息 |
+| `teacher1`、`teacher2` | 张老师负责主课，面向两班。李老师负责对照课，面向一班 |
+| `student1`、`c01_02`～`c01_10` | C01（一班）共 10 人，全选主课。仅 student1 还选了对照课 |
+| `student2`、`c02_02`～`c02_10` | C02（二班）共 10 人，9 人选主课。c02_10 符合条件，尚未选课 |
+
+教师依次查 `GET /classes`、`GET /courses`、`GET /assignments?course_id=…`，按班级代码、课名和标题中的代号找实际 ID。每项 5 题，每题 20 分，依次为循环、函数、数组、字符串、文件操作。下表是首次初始化的状态。
+
+| 代号和标题 | 类型与范围 | 状态和已交人数 |
+| --- | --- | --- |
+| H1 基础练习 | 主课作业，两班 | 已截止并公布，各班 8 份 |
+| T1 阶段测验 | 主课测试，两班 | 已截止并公布，各班 8 份 |
+| H2 记录整理 | 主课作业，两班 | 已截止，各班 2 份待批改 |
+| H3 序列与文本 | 主课作业，两班 | 进行中，c01_02 和 c02_02 已交，可以重交 |
+| T2 一班随堂测验 | 主课测试，仅一班 | 进行中，仅 c01_02 已交并锁定 |
+| D1 数据清洗 | 对照课作业，一班 | 已截止并公布，仅 student1，70 分 |
+
+H3、T2 在首次生成后 90 天到期。保留 `student1` 和 `c01_10` 的两项首次提交机会，`student2` 可提交 H3。重复初始化按班级代码、账号、任课教师和已发布的演示任务标题识别已有数据，保留密码、课程改名、选课、答卷、评分及原截止时间。请给手工课程和任务另取名字，遇到部分同名冲突脚本会回滚。
+
+### 2. 先用预置数据核对三类分析
+
+路径均省略 `/api/v1`。teacher1 查 `GET /courses/{id}/students?class_id=…` 核对主课一班 10 人、二班 9 人。用 `GET /assignments/{id}/grades?class_id=…` 查 H1，再切换两班核对下面的结果。按基础学生、同班 02～08 号的顺序读分，09、10 号中已选课的人为未交。
+
+| H1 核对项 | 一班 C01 | 二班 C02 |
+| --- | --- | --- |
+| 8 份已批成绩 | 50、60、70、90、80、50、100、70 | 70、40、80、30、50、60、50、60 |
+| 班级分析的应交 / 未交 / 待批 / 已批 | 10 / 2 / 0 / 8 | 9 / 1 / 0 / 8 |
+| 均分、从低到高五段人数 | 570 ÷ 8 = 71.25，`[2,1,2,1,2]` | 440 ÷ 8 = 55，`[4,2,1,1,0]` |
+| 最薄弱知识点 | 文件操作，3/8 | 字符串，1/8 |
+| 试题分析的逐题均分 | 17.5、17.5、13.75、12.5、10 | 15、10、10、6.25、13.75 |
+| 逐题满分人数，各除以 8 得正确率 | 6、6、4、4、3 | 5、3、3、1、4 |
+| 逐题区分度 | 0、0.5、0、1、1 | 1、0.5、0.5、0.5、0.5 |
+
+1. teacher1 调用 `GET /courses/{id}/analysis?class_id=…&assignment_id=…` 和 `GET /assignments/{id}/analysis/questions?class_id=…`。先按 H1 表核对，再换 T1，两班均分为 67.5、57.5，分组边界同分，区分度均为 `null`。换 H2，各班待批 2、均分 `null`。用二班查 T2 返回 403。
+2. student1 调用 `GET /students/me/grades`，用 `course_id` 区分三项成绩。再查 `GET /students/me/analysis?course_id=…`，主课 H1、T1 依次为 50/100、80/100，按上述五个知识点名称核对正确率 `[1,0.5,1,0,0.5]`。改填对照课 ID，趋势只有 D1 的 70/100。
+3. 换 student2，主课趋势为 70/100、40/100，T2 不在列表中，直查详情返回 403。换 c02_10，主课 `enrolled=false`，个人分析返回 403。teacher2 查对照课一班 D1 均分为 70，查主课名单、成绩或教师分析均返回 403。
+
+### 3. 再建一门练习课走完整流程
+
+**保持演示服务运行**，从 [Gate 4 第 1 步](#1-建课选课和核对名单) 开始，按原请求体建一门新课，绑定两班，使用 student1、student2 选课。用新课的 ID 新建全课作业和一班测试，按第 3～4 步重交作业、确认测试、批改和公布，再按 [Gate 5](#5-核对试题个人和班级分析gate-5) 核对三类分析。作业答卷 ID 不变，重复测试应为 409，公布后 student1 在**新课**看到 9/10 和 5/10，student2 在新课没有成绩。查分列表仍含预置成绩，按新课 ID 筛选。保留 H3 和 T2 给 Gate 7 操作。
+
+手工演练会在演示库保存数据。只验证初始化逻辑可在另一个已激活虚拟环境的 `backend/` 终端运行 `pytest -q tests/test_demo.py tests/test_seed.py`，用例只在 `exam_test` 写入并回滚。参见[演示教程](docs/tutorials/gate-06.md)和[本机验收记录](docs/verification/gate-06.md)。
+
 ## 地址与配置
 
 | 用途 | Windows 上的默认地址 | 配置项 |
 | --- | --- | --- |
 | 开发库 | `localhost:5432/exam` | `DATABASE_URL` |
 | 自动化测试库 | `localhost:5432/exam_test` | `TEST_DATABASE_URL` |
+| 独立演示库 | `localhost:5432/exam_demo` | 终端临时覆盖 `DATABASE_URL` |
 | Redis | `localhost:6379/0` | `REDIS_URL` |
 
 - `POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB` 用于 PostgreSQL 首次初始化。`POSTGRES_PORT` 决定 Docker 映射到 Windows 的端口，缺省为 `5432`。后端和 Alembic 从项目根目录的 `.env` 读取 `postgresql+psycopg` 连接串，同名环境变量优先。
-- 默认 `APP_ENV=development`。设为 `test` 时只使用 `TEST_DATABASE_URL`，缺失、空值或与开发库同名都会停止。pytest 在收集用例前自动设为 `test`，每个数据库用例结束时回滚。切换环境应在启动 Python 进程前完成。
+- 默认 `APP_ENV=development`。设为 `test` 时只使用 `TEST_DATABASE_URL`，缺失、空值、与开发库同名或指向 `exam_demo` 都会停止。pytest 在收集用例前自动设为 `test`，每个数据库用例结束时回滚。切换环境应在启动 Python 进程前完成。
 - `JWT_SECRET` 使用初始化脚本生成的随机密钥，至少 32 个字符。`JWT_EXPIRE_MINUTES` 默认为 60 分钟。`SEED_PASSWORD` 只用于创建演示账号。密码不能全为空白、含空字符或超过 72 个 UTF-8 字节。
 - 请妥善保留本机 `.env`。Git 只跟踪 `.env.example`。已有数据卷沿用初始化时的数据库密码，单独修改或重新生成 `.env` 无法替服务器改密。遇到密码不符，先检查原配置和同名系统环境变量。
 
@@ -295,6 +398,7 @@ Get-CimInstance Win32_Service -Filter "Name='postgresql-x64-17'" |
 | [配置](backend/app/core/config.py) 和 [会话](backend/app/db/session.py) | 按环境选择数据库，创建引擎与会话工厂 |
 | [模型](backend/app/models/) 和 [迁移](backend/alembic/) | 查看表结构、约束和建表顺序 |
 | [初始化账号](backend/scripts/seed.py) 和 [认证工具](backend/app/core/security.py) | 演示数据、bcrypt、JWT |
+| [演示样例](backend/scripts/demo_data.py) 和 [写入逻辑](backend/scripts/demo.py) | 两班名单、题目、相对时间、固定种子和重复运行检查 |
 | [应用入口](backend/app/main.py)、[路由](backend/app/api/) 和 [依赖](backend/app/api/deps.py) | HTTP 接口、会话、身份与角色校验 |
 | [业务层](backend/app/services/)、[数据访问](backend/app/repositories/) 和 [请求响应模型](backend/app/schemas/) | 课程归属、任务状态、提交和批改事务、数据库查询、输入与输出字段 |
 | [分析查询](backend/app/repositories/analysis.py)、[分析服务](backend/app/services/analysis.py) 和 [响应模型](backend/app/schemas/analysis.py) | 班级范围、逐题聚合、区分度、个人趋势、分数段及知识点排行 |

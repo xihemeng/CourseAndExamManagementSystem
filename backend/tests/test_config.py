@@ -40,6 +40,7 @@ def test_environment_overrides_file(tmp_path, monkeypatch):
         "postgresql+psycopg://localhost",
         DEVELOPMENT,
         "postgresql+psycopg://other@127.0.0.1/exam?sslmode=prefer",
+        "postgresql+psycopg://exam@localhost:5432/exam_demo",
         TEST + "?dbname=exam",
         TEST + "?service=development",
     ],

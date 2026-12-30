@@ -7,6 +7,7 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
 ROOT = Path(__file__).resolve().parents[3]
+DEMO_DATABASE = "exam_demo"
 
 
 def _postgres_url(value: SecretStr | None, name: str) -> URL:
@@ -58,4 +59,6 @@ class Settings(ProjectSettings):
         # Different credentials and host aliases can still reach the same database.
         if test.database == development.database:
             raise ValueError("TEST_DATABASE_URL must use a different database name")
+        if test.database == DEMO_DATABASE:
+            raise ValueError("TEST_DATABASE_URL cannot point to the demo database")
         return test
