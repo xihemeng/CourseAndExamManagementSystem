@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
@@ -11,7 +12,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import TSTZMULTIRANGE, MultiRange
+from sqlalchemy.dialects.postgresql import TSTZMULTIRANGE, TSVECTOR, MultiRange
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -68,9 +69,12 @@ class Enrollment(Base):
     __table_args__ = (
         UniqueConstraint("course_id", "student_id"),
         ForeignKeyConstraint(
-            ["course_id", "class_id"], ["course_classes.course_id", "course_classes.class_id"]
+            ["course_id", "class_id"],
+            ["course_classes.course_id", "course_classes.class_id"],
         ),
-        ForeignKeyConstraint(["student_id", "class_id"], ["users.id", "users.class_id"]),
+        ForeignKeyConstraint(
+            ["student_id", "class_id"], ["users.id", "users.class_id"]
+        ),
         Index("ix_enrollments_course_id_class_id", "course_id", "class_id"),
     )
 
@@ -83,11 +87,32 @@ class Enrollment(Base):
     )
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Deadlines during a completed withdrawal must not become missing work on return.
-    absences: Mapped[MultiRange[datetime]] = mapped_column(TSTZMULTIRANGE, server_default="{}")
+    absences: Mapped[MultiRange[datetime]] = mapped_column(
+        TSTZMULTIRANGE, server_default="{}"
+    )
 
 
 class CourseMaterial(Base):
     __tablename__ = "course_materials"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["version_id", "course_id"],
+            ["rag_document_versions.id", "rag_document_versions.course_id"],
+        ),
+        UniqueConstraint("id", "course_id"),
+        UniqueConstraint("version_id", "chunk_index"),
+        Index("ix_course_materials_course_id_version_id", "course_id", "version_id"),
+        Index(
+            "ix_course_materials_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+            postgresql_with={"m": 16, "ef_construction": 64},
+        ),
+        Index(
+            "ix_course_materials_search_vector", "search_vector", postgresql_using="gin"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
@@ -95,3 +120,14 @@ class CourseMaterial(Base):
     content: Mapped[str] = mapped_column(Text)
     chunk_index: Mapped[int]
     source_file: Mapped[str | None] = mapped_column(Text)
+    # Legacy rows remain detached and cannot be returned by an authorized join.
+    version_id: Mapped[int | None]
+    locator: Mapped[str | None] = mapped_column(Text)
+    start_char: Mapped[int | None]
+    end_char: Mapped[int | None]
+    token_count: Mapped[int | None]
+    content_hash: Mapped[str | None] = mapped_column(String(64))
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(768), deferred=True)
+    embedding_profile: Mapped[str | None] = mapped_column(String(150))
+    search_vector: Mapped[str | None] = mapped_column(TSVECTOR, deferred=True)
+    lexical_profile: Mapped[str | None] = mapped_column(String(64))
