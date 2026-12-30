@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   BrowserRouter,
   Routes,
@@ -21,6 +21,8 @@ import {
   ListChecks,
   ChevronDown,
   FileCheck,
+  Library,
+  MessagesSquare,
 } from "lucide-react";
 import { api, cache, logout, useAction, type S } from "./api/client";
 import { ErrorText, Load, labels } from "./ui";
@@ -33,6 +35,8 @@ const Analytics = lazy(() => import("./Analytics"));
 const Accounts = lazy(() => import("./Accounts"));
 const Classes = lazy(() => import("./Classes"));
 const Enrollments = lazy(() => import("./Enrollments"));
+const Materials = lazy(() => import("./Materials"));
+const QA = lazy(() => import("./QA"));
 const logo = (
   <strong>
     <Layers size={34} color="#5046dc" />
@@ -114,6 +118,13 @@ function Login() {
   );
 }
 function Home({ user: u }: { user: S["UserProfile"] }) {
+  const capability = useQuery({
+    queryKey: ["qa-capabilities", u.id],
+    enabled: !u.must_change_password && u.role !== "admin",
+    queryFn: async () =>
+      (await api.get<S["Capabilities"]>("/qa/capabilities")).data,
+  });
+  const rag = capability.data?.enabled === true;
   if (u.must_change_password)
     return (
       <div className="grid min-h-screen place-items-center p-4">
@@ -160,6 +171,12 @@ function Home({ user: u }: { user: S["UserProfile"] }) {
               {String(name)}
             </NavLink>
           ))}
+          {rag && (
+            <NavLink to={teacher ? "/materials" : "/qa"}>
+              {teacher ? <Library /> : <MessagesSquare />}
+              {teacher ? "课程知识库" : "课程答疑"}
+            </NavLink>
+          )}
         </nav>
         <Link className="profile" to="/profile" aria-label="个人信息">
           <UserRound />
@@ -206,7 +223,21 @@ function Home({ user: u }: { user: S["UserProfile"] }) {
               <>
                 <Route
                   path="/courses"
-                  element={<Courses teacher={teacher} />}
+                  element={<Courses teacher={teacher} rag={rag} />}
+                />
+                <Route
+                  path={teacher ? "/materials" : "/qa"}
+                  element={
+                    capability.isPending ? (
+                      <p>加载中…</p>
+                    ) : !rag ? (
+                      <p>课程答疑未启用</p>
+                    ) : teacher ? (
+                      <Materials />
+                    ) : (
+                      <QA user={u.id} mode={capability.data?.mode ?? "off"} />
+                    )
+                  }
                 />
                 <Route path="/tasks" element={<Tasks teacher={teacher} />} />
                 <Route

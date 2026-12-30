@@ -89,7 +89,13 @@ function Students({ course: c }: { course: Course }) {
     </section>
   );
 }
-export default function Courses({ teacher }: { teacher: boolean }) {
+export default function Courses({
+  teacher,
+  rag,
+}: {
+  teacher: boolean;
+  rag: boolean;
+}) {
   const [tab, set] = useState("已选课程"),
     [edit, open] = useState<Course | null>(),
     [students, show] = useState<Course>();
@@ -168,6 +174,15 @@ export default function Courses({ teacher }: { teacher: boolean }) {
                       >
                         确认选课
                       </button>
+                    )}
+                    {rag && (teacher || c.enrolled) && (
+                      <Link
+                        to={
+                          (teacher ? "/materials" : "/qa") + "?course=" + c.id
+                        }
+                      >
+                        {teacher ? "课程知识库" : "课程答疑"}
+                      </Link>
                     )}
                     {teacher && (
                       <>

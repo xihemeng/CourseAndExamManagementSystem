@@ -4,9 +4,10 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "dev": "vite",
-    "lint": "eslint src verify.mjs vite.config.ts",
+    "lint": "eslint src verify.mjs verify-rag.mjs vite.config.ts",
     "check:api": "openapi-typescript http://127.0.0.1:8000/openapi.json -o src/api/schema.d.ts --check",
-    "verify": "node verify.mjs"
+    "verify": "node verify.mjs",
+    "verify:rag": "node verify-rag.mjs"
   },
   "type": "module",
   "dependencies": {

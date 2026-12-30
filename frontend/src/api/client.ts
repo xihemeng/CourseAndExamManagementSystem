@@ -23,7 +23,9 @@ api.interceptors.response.use(
   async (e) => {
     const code = e.response?.status;
     if (code === 401 && location.pathname != "/login") logout();
-    if (code === 409) await cache.invalidateQueries();
+    // A revoked citation is a GET conflict. Do not await/refetch that same request.
+    if (code === 409 && e.config?.method !== "get")
+      await cache.invalidateQueries();
     throw e;
   },
 );
