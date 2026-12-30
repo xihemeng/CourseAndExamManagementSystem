@@ -8,6 +8,8 @@
 
 ## Gate 8 全容器模式
 
+[部署教程](docs/tutorials/gate-08.md) · [验收记录](docs/verification/gate-08.md) · [CI 运行历史](https://github.com/xihemeng/CourseAndExamManagementSystem/actions)
+
 打开 Docker Desktop，使用 Linux 容器，在项目根目录运行以下 PowerShell 命令。首次生成配置需要 Python 标准库，已有本机 `.env` 可跳过第一条。请保留原密码和数据卷。若宿主机的 PostgreSQL 已占用 5432，先按[端口说明](#日常启停与端口切换)调整配置。
 
 ```powershell
