@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import API_PREFIX
+from app.api.accounts import router as account_router
 from app.api.analysis import router as analysis_router
 from app.api.assignments import router as assignment_router
 from app.api.auth import router as auth_router
@@ -46,6 +47,8 @@ async def invalid_request(request: Request, exc: RequestValidationError) -> JSON
         message = "请求包含不允许提交的字段"
     elif field == "password":
         message = "请提供非空密码，不能含空字符或超过 72 个 UTF-8 字节"
+    elif field == "new_password":
+        message = "新密码去除首尾空白后至少 8 个字符，不能含空字符或超过 72 个 UTF-8 字节"
     elif "answers" in error["loc"]:
         message = "answers 应为包含 question_id 和 answer_text 的 JSON 数组"
     elif field in {"score", "max_score"}:
@@ -78,12 +81,22 @@ def create_app() -> FastAPI:
     app.add_exception_handler(DomainError, domain_error)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.add_exception_handler(Exception, unexpected_error)
-    app.include_router(auth_router, prefix=API_PREFIX, responses={422: {"model": ErrorResponse}})
-    for router in (course_router, assignment_router, submission_router, analysis_router):
+    app.include_router(
+        auth_router, prefix=API_PREFIX, responses={422: {"model": ErrorResponse}}
+    )
+    for router in (
+        account_router,
+        course_router,
+        assignment_router,
+        submission_router,
+        analysis_router,
+    ):
         app.include_router(
             router,
             prefix=API_PREFIX,
-            responses={code: {"model": ErrorResponse} for code in (400, 401, 403, 404, 409, 422)},
+            responses={
+                code: {"model": ErrorResponse} for code in (400, 401, 403, 404, 409, 422)
+            },
         )
     return app
 

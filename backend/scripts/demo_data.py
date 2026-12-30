@@ -18,8 +18,8 @@ EXTRA_ACCOUNTS = tuple(
     for username, name in zip(roster[1:], names.split(), strict=True)
 )
 
-MAIN = "Python 程序设计（演示）"
-CONTROL = "数据处理基础（演示）"
+MAIN = "Python 程序设计"
+CONTROL = "数据处理基础"
 TOPICS = ("循环", "函数", "数组", "字符串", "文件操作")
 GRADED_STUDENTS = FIRST[:8] + SECOND[:8]
 
@@ -38,7 +38,7 @@ class Task:
 
     @property
     def title(self) -> str:
-        return f"【演示 {self.code}】{self.name}"
+        return f"{'作业' if self.kind == 'homework' else '测试'} {self.code[1:]} · {self.name}"
 
 
 MAIN_TASKS = (

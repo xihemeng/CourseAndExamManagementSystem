@@ -16,16 +16,19 @@ import {
   ChartColumn,
   TrendingUp,
   UserRound,
+  UsersRound,
   ChevronDown,
   FileCheck,
 } from "lucide-react";
 import { api, cache, logout, useAction, type S } from "./api/client";
 import { ErrorText, Load, labels } from "./ui";
 import Courses from "./Courses";
+import { PasswordForm } from "./PasswordForm";
 import { Tasks, Detail } from "./Tasks";
 import { Grades, Review } from "./Papers";
 import "./style.css";
 const Analytics = lazy(() => import("./Analytics"));
+const Accounts = lazy(() => import("./Accounts"));
 const logo = (
   <strong>
     <Layers size={34} color="#5046dc" />
@@ -52,6 +55,9 @@ function Login() {
       <section className="w-full max-w-sm">
         {logo}
         <h2>{register ? "学生注册" : "登录课程与考试系统"}</h2>
+        {!register && location.search === "?changed" && (
+          <p role="status">密码已修改，请使用新密码登录。</p>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -104,10 +110,26 @@ function Login() {
   );
 }
 function Home({ user: u }: { user: S["UserProfile"] }) {
+  if (u.must_change_password)
+    return (
+      <div className="grid min-h-screen place-items-center p-4">
+        <section className="w-full max-w-md">
+          {logo}
+          <h2>修改初始密码</h2>
+          <p>
+            {u.name}（{u.username}），请先设置个人密码，再继续使用系统。
+          </p>
+          <PasswordForm username={u.username} />
+          <button className="link mt-4" onClick={logout}>
+            退出登录
+          </button>
+        </section>
+      </div>
+    );
   const teacher = u.role === "teacher",
     admin = u.role === "admin";
   const menu = admin
-    ? []
+    ? ([["accounts", "账号管理", UsersRound]] as const)
     : ([
         ["courses", teacher ? "课程管理" : "我的课程", GraduationCap],
         ["tasks", "作业与测试", ClipboardCheck],
@@ -153,15 +175,22 @@ function Home({ user: u }: { user: S["UserProfile"] }) {
                   <section>
                     <h2>{u.name}</h2>
                     <p>
-                      {u.username} · {labels[u.role]} ·{" "}
-                      {u.class_name ?? "无所属班级"} {u.class_code}
+                      {u.username} · {labels[u.role]}
+                      {u.class_name &&
+                        " · " + u.class_name + " " + u.class_code}
                     </p>
                     <button onClick={logout}>退出登录</button>
+                  </section>
+                  <section>
+                    <h2>修改密码</h2>
+                    <PasswordForm username={u.username} />
                   </section>
                 </>
               }
             />
-            {!admin && (
+            {admin ? (
+              <Route path="/accounts" element={<Accounts />} />
+            ) : (
               <>
                 <Route
                   path="/courses"
@@ -192,7 +221,7 @@ function Home({ user: u }: { user: S["UserProfile"] }) {
             <Route
               path="/"
               element={
-                <Navigate replace to={admin ? "/profile" : "/courses"} />
+                <Navigate replace to={admin ? "/accounts" : "/courses"} />
               }
             />
             <Route path="*" element={<p>无权限或页面不存在</p>} />

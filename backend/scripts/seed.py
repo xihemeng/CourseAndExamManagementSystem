@@ -53,6 +53,7 @@ def _seed_accounts(
             )
             if person is None:
                 raise ValueError(f"Concurrent registration of {username}. No changes saved.")
+            person.must_change_password = role == "student"
             added_users += 1
         elif (person.role, person.class_id) != (role, class_id):
             raise ValueError(f"Conflicting role or class for {username}. No changes saved.")

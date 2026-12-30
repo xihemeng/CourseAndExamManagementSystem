@@ -33,10 +33,11 @@ def verify_password(password: str, password_hash: str | None) -> bool:
     return passwords.verify(password, password_hash)
 
 
-def create_access_token(user_id: int) -> str:
+def create_access_token(user_id: int, session_version: int = 0) -> str:
     now = datetime.now(UTC)
     claims = {
         "sub": str(user_id),
+        "ver": session_version,
         "aud": AUDIENCE,
         "iat": now,
         "exp": now + timedelta(minutes=auth.jwt_expire_minutes),
@@ -44,18 +45,20 @@ def create_access_token(user_id: int) -> str:
     return jwt.encode(claims, auth.jwt_secret.get_secret_value(), algorithm=ALGORITHM)
 
 
-def decode_access_token(token: str) -> int:
+def decode_access_token(token: str) -> tuple[int, int]:
     try:
         claims = jwt.decode(
             token,
             auth.jwt_secret.get_secret_value(),
             algorithms=[ALGORITHM],
             audience=AUDIENCE,
-            options={"require": ["sub", "iat", "exp", "aud"]},
+            options={"require": ["sub", "iat", "exp", "aud", "ver"]},
         )
         user_id = int(claims["sub"])
         if not 0 < user_id <= 2_147_483_647 or str(user_id) != claims["sub"]:
             raise ValueError("Invalid user id")
-        return user_id
+        if type(claims["ver"]) is not int or claims["ver"] < 0:
+            raise ValueError("Invalid session version")
+        return user_id, claims["ver"]
     except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError):
         raise Unauthorized("登录凭证无效或已过期") from None

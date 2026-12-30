@@ -232,6 +232,64 @@ th {
 th {
   color: #64708d;
 }
+dialog {
+  width: min(460px, 94vw);
+  max-height: 92dvh;
+  margin: auto;
+  border-radius: 14px;
+  padding: 24px;
+  color: inherit;
+}
+dialog::backdrop {
+  background: #171e3c66;
+}
+.account-title h1 {
+  margin-bottom: 0;
+}
+.account-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.account-search select {
+  min-width: 142px;
+}
+.account-search button {
+  border: 1px solid transparent;
+}
+.account,
+.accounts-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) 0.6fr minmax(0, 1fr) 0.75fr minmax(
+      180px,
+      1fr
+    );
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid #e2e6ef;
+}
+.accounts-heading {
+  color: #515c74;
+  background: #f5f7fc;
+}
+.account small {
+  margin: 0;
+}
+@media (max-width: 760px) {
+  .accounts-heading {
+    display: none;
+  }
+  .account {
+    grid-template-columns: auto 1fr auto;
+    padding-inline: 0;
+    font-size: 15px;
+  }
+  .account > div {
+    grid-column: 1 / -1;
+  }
+}
 @media (max-width: 900px) {
   aside {
     position: static;

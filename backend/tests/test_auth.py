@@ -42,7 +42,9 @@ def accounts(db_session, group, password_hash):
         class_id=group.id,
         password_hash=password_hash,
     )
-    teacher = User(username="teacher", name="张老师", role="teacher", password_hash=password_hash)
+    teacher = User(
+        username="teacher", name="张老师", role="teacher", password_hash=password_hash
+    )
     db_session.add_all([student, teacher])
     db_session.commit()
     return student, teacher
@@ -61,8 +63,8 @@ def client(db_session):
         yield test_client
 
 
-def login(client, username):
-    response = client.post(LOGIN, data={"username": username, "password": PASSWORD})
+def login(client, username, password=PASSWORD):
+    response = client.post(LOGIN, data={"username": username, "password": password})
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert response.json()["token_type"] == "bearer"
@@ -83,6 +85,7 @@ def test_register_login_and_profile(client, db_session, group):
         "class_id": group.id,
         "class_code": "A",
         "class_name": "测试一班",
+        "must_change_password": False,
     }
     assert response.json() == expected
     assert client.get(ME, headers=login(client, "learner")).json() == expected
@@ -146,6 +149,7 @@ def test_expired_token_and_missing_user(client, accounts):
     expired = jwt.encode(
         {
             "sub": str(accounts[0].id),
+            "ver": 0,
             "aud": security.AUDIENCE,
             "iat": now - timedelta(hours=2),
             "exp": now - timedelta(hours=1),
@@ -167,8 +171,8 @@ def test_token_lifetime_and_environment(monkeypatch):
         audience=security.AUDIENCE,
     )
     assert claims["sub"] == "42" and claims["exp"] - claims["iat"] == 7 * 60
-    assert set(claims) == {"sub", "iat", "exp", "aud"}
-    assert security.decode_access_token(token) == 42
+    assert set(claims) == {"sub", "iat", "exp", "aud", "ver"}
+    assert security.decode_access_token(token) == (42, 0)
     monkeypatch.setattr(security, "AUDIENCE", "course-exam-development")
     with pytest.raises(Unauthorized):
         security.decode_access_token(token)
@@ -200,7 +204,9 @@ def test_production_openapi_and_cors():
         scheme = schema["components"]["securitySchemes"]["OAuth2PasswordBearer"]
         assert scheme["flows"]["password"]["tokenUrl"] == LOGIN
         assert schema["paths"][ME]["get"]["security"] == [{"OAuth2PasswordBearer": []}]
-        assert "password_hash" not in schema["components"]["schemas"]["UserProfile"]["properties"]
+        assert (
+            "password_hash" not in schema["components"]["schemas"]["UserProfile"]["properties"]
+        )
         origin = "http://localhost:5173"
         headers = {
             "Origin": origin,
@@ -223,3 +229,116 @@ def test_internal_error_hides_exception_details():
         response = browser.get(ME)
     assert response.status_code == 500
     assert response.json() == {"detail": "服务器内部错误"}
+
+
+ACCOUNTS = "/api/v1/admin/accounts"
+CHANGE = "/api/v1/auth/password"
+
+
+@pytest.fixture
+def admin(db_session, client, password_hash):
+    row = User(username="admin", name="管理员", role="admin", password_hash=password_hash)
+    db_session.add(row)
+    db_session.commit()
+    return login(client, "admin")
+
+
+def test_account_permissions_and_filters(client, accounts, admin):
+    assert client.get(ACCOUNTS).status_code == 401
+    for name in ("teacher", "student"):
+        headers = login(client, name)
+        assert client.get(ACCOUNTS, headers=headers).status_code == 403
+        assert (
+            client.patch(
+                f"{ACCOUNTS}/1", headers=headers, json={"is_active": False}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                f"{ACCOUNTS}/1/password", headers=headers, json={"new_password": PASSWORD}
+            ).status_code
+            == 403
+        )
+    page = client.get(ACCOUNTS, headers=admin, params={"size": 1, "page": 2})
+    assert page.json()["total"] == 3 and len(page.json()["items"]) == 1
+    assert "password_hash" not in page.text and "session_version" not in page.text
+    for search in ("STUD", "测试一班", "学生甲"):
+        result = client.get(
+            ACCOUNTS, headers=admin, params={"search": search, "role": "student"}
+        )
+        assert [u["username"] for u in result.json()["items"]] == ["student"]
+    assert client.get(ACCOUNTS, headers=admin, params={"search": "%"}).json()["total"] == 0
+    own = client.get(ME, headers=admin).json()["id"]
+    assert (
+        client.patch(f"{ACCOUNTS}/{own}", headers=admin, json={"is_active": False}).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"{ACCOUNTS}/{own}/password", headers=admin, json={"new_password": PASSWORD}
+        ).status_code
+        == 403
+    )
+
+
+def test_provision_and_change_password(client, group, admin):
+    data = dict(username="new", role="student", name="林玉", new_password=PASSWORD)
+    for extra in ({}, {"role": "admin"}, {"role": "teacher", "class_id": group.id}):
+        assert client.post(ACCOUNTS, headers=admin, json={**data, **extra}).status_code == 422
+    assert (
+        client.post(
+            ACCOUNTS, headers=admin, json={**data, "class_id": group.id + 1}
+        ).status_code
+        == 400
+    )
+    data["class_id"] = group.id
+    created = client.post(ACCOUNTS, headers=admin, json=data)
+    assert created.status_code == 201 and created.json()["must_change_password"]
+    assert client.post(ACCOUNTS, headers=admin, json=data).status_code == 409
+    before = login(client, "new")
+    assert client.get("/api/v1/courses", headers=before).status_code == 403
+    assert client.get(ME, headers=before).json()["must_change_password"]
+    change = {"current_password": PASSWORD, "new_password": "new-private-pass"}
+    for override, status in [
+        ({"current_password": "wrong"}, 400),
+        ({"new_password": PASSWORD}, 400),
+        ({"new_password": "short"}, 422),
+        ({"new_password": "密" * 25}, 422),
+        ({"user_id": 1}, 422),
+    ]:
+        result = client.post(CHANGE, headers=before, json={**change, **override})
+        assert result.status_code == status and PASSWORD not in result.text
+    assert client.post(CHANGE, headers=before, json=change).status_code == 204
+    assert client.get(ME, headers=before).status_code == 401
+    assert client.post(LOGIN, data={"username": "new", "password": PASSWORD}).status_code == 401
+    after = login(client, "new", change["new_password"])
+    assert not client.get(ME, headers=after).json()["must_change_password"]
+    assert client.get("/api/v1/courses", headers=after).status_code == 200
+
+
+def test_edit_disable_enable_reset(client, accounts, admin):
+    url = f"{ACCOUNTS}/{accounts[1].id}"
+    old = login(client, "teacher")
+    assert client.patch(url, headers=admin, json={"role": "admin"}).status_code == 422
+    assert (
+        client.patch(
+            url, headers=admin, json={"name": "吴老师", "is_active": False}
+        ).status_code
+        == 204
+    )
+    assert client.get(ME, headers=old).status_code == 401
+    assert (
+        client.post(LOGIN, data={"username": "teacher", "password": PASSWORD}).status_code
+        == 401
+    )
+    assert client.patch(url, headers=admin, json={"is_active": True}).status_code == 204
+    assert client.get(ME, headers=old).status_code == 401
+    active = login(client, "teacher")
+    assert client.get(ME, headers=active).json()["name"] == "吴老师"
+    reset = {"new_password": "temporary-pass"}
+    assert client.post(url + "/password", headers=admin, json=reset).status_code == 204
+    assert client.get(ME, headers=active).status_code == 401
+    temp = login(client, "teacher", reset["new_password"])
+    assert client.get(ME, headers=temp).json()["must_change_password"]
+    assert client.get("/api/v1/classes", headers=temp).status_code == 403

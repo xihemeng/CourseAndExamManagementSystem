@@ -33,6 +33,8 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 def require_role(*roles: str) -> Callable[[User], User]:
     def check(user: CurrentUser) -> User:
+        if user.must_change_password:
+            raise Forbidden("请先修改初始密码")
         if user.role not in roles:
             raise Forbidden("当前角色无权访问")
         return user
@@ -41,5 +43,6 @@ def require_role(*roles: str) -> Callable[[User], User]:
 
 
 Teacher = Annotated[User, Depends(require_role("teacher"))]
+Admin = Annotated[User, Depends(require_role("admin"))]
 Student = Annotated[User, Depends(require_role("student"))]
 Participant = Annotated[User, Depends(require_role("teacher", "student"))]

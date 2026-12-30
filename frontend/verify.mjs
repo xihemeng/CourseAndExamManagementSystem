@@ -36,8 +36,25 @@ async function login(username) {
   await p.goto(base);
   await expect(p).toHaveTitle("课序 · 课程与考试管理");
   await p.getByLabel("账号").fill(username);
-  await p.getByLabel("密码").fill(process.env.SEED_PASSWORD);
+  const password =
+    process.env[username.toUpperCase() + "_PASSWORD"] ||
+    process.env.SEED_PASSWORD;
+  await p.getByLabel("密码").fill(password);
   await click(p, "登录");
+  await p
+    .getByRole("heading", { name: /^(我的课程|课程管理|修改初始密码)$/ })
+    .or(p.getByRole("alert"))
+    .first()
+    .waitFor();
+  if (
+    (await p.getByText("修改初始密码", { exact: true }).isVisible()) ||
+    (await p.getByRole("alert").isVisible())
+  )
+    throw new Error(
+      "请先在网页完成首次改密，并设置 " +
+        username.toUpperCase() +
+        "_PASSWORD 为该账号的当前密码",
+    );
   await p.waitForURL("**/courses");
   await see(p, "进入课程");
   await expect(p.locator("vite-error-overlay")).toHaveCount(0);
@@ -107,8 +124,8 @@ async function exam(s, path) {
   );
 }
 async function sample(t, s) {
-  const main = "Python 程序设计（演示）";
-  const h1 = "【演示 H1】基础练习";
+  const main = "Python 程序设计";
+  const h1 = "作业 1 · 基础练习";
   await click(s, "个人分析");
   await choose(s, "课程", main);
   await expect(s.locator("tbody tr").first().locator("td")).toHaveText([
@@ -124,7 +141,7 @@ async function sample(t, s) {
   await expect(
     s.locator(".recharts-label-list").first().getByText("0%", { exact: true }),
   ).toBeVisible();
-  await choose(s, "课程", "数据处理基础（演示）");
+  await choose(s, "课程", "数据处理基础");
   await expect(s.locator("tbody tr td").last()).toHaveText("70%");
   await expect(s.locator("tbody tr")).toHaveCount(1);
   for (const view of ["试题分析", "班级分析"]) {

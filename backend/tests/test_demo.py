@@ -39,6 +39,9 @@ def test_demo_matches_rosters_grades_and_charts(db_session):
     }
     people = {u.username: u for u in db.scalars(select(User))}
     teacher, student = people["teacher1"], people["student1"]
+    assert all(u.must_change_password == (u.role == "student") for u in people.values())
+    assert all("演示" not in t for t in db.scalars(select(Assignment.title)))
+    assert all("演示" not in n for n in db.scalars(select(Course.name)))
     a, b = student.class_id, people["student2"].class_id
     assert Counter((u.role, u.class_id) for u in people.values()) == {
         ("teacher", None): 2,

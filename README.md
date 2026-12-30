@@ -6,6 +6,13 @@
 
 验收记录可按阶段查看 [Gate 0～1](docs/verification/gate-00-01.md)、[Gate 2](docs/verification/gate-02.md)、[Gate 3](docs/verification/gate-03.md)、[Gate 4](docs/verification/gate-04.md)、[Gate 5](docs/verification/gate-05.md)、[Gate 6](docs/verification/gate-06.md)、[Gate 7](docs/verification/gate-07.md)。
 
+## 账号管理与首次登录
+
+- 升级前备份数据库。全容器模式重新构建并启动时自动迁移，宿主机模式在 `backend/` 对每个使用的数据库执行 `alembic upgrade head` 并重启服务。升级后旧登录凭证失效，请重新登录。迁移会更新预置课程和任务的旧标题，保留教师自定义课名、答卷与分数。
+- `admin` 登录后进入「账号管理」，可按账号、姓名、班级或角色查找用户，新建学生和教师、更正姓名、重置密码、停用和启用。学生须选择已有班级。停用保留教学记录。管理员账号受保护，不能在列表内修改。
+- 预置学生、管理端新建或重置密码的用户，登录后必须先设置个人密码。本人可随时从头像进入「个人信息」修改密码。输入当前密码，两次输入新密码，保存后用新密码重新登录。改密、重置和停用都会使旧凭证失效。自助注册的学生沿用自选密码。
+- 临时密码和修改后的新密码去掉首尾空白后至少 8 个字符，原文最多 72 个 UTF-8 字节，不能与账号或当前密码相同。请勿将预置账号或共用的开发密码用于正式授课。
+
 ## Gate 8 全容器模式
 
 [部署教程](docs/tutorials/gate-08.md) · [验收记录](docs/verification/gate-08.md) · [CI 运行历史](https://github.com/xihemeng/CourseAndExamManagementSystem/actions)
@@ -27,7 +34,7 @@ docker compose --profile full exec -T backend python -m scripts.seed --demo
 
 ### 复验浏览器流程与附件持久化
 
-本机需要 Node.js 24 和 Edge。在项目根目录执行，记录脚本输出中的**作业**路径。脚本每次新建一门验收课，详见[自动复验](#自动复验)。
+本机需要 Node.js 24 和 Edge。先按[自动复验](#自动复验)完成学生首次改密并在同一终端设置密码变量。在项目根目录执行，记录脚本输出中的**作业**路径。脚本每次新建一门验收课。
 
 ```powershell
 $env:UI_URL = 'http://127.0.0.1:8080'
@@ -134,7 +141,7 @@ try {
 pytest -q
 ```
 
-Gate 2 两次 `current` 都应显示 `5dd02f7906ec (head)`，两次 `check` 都应显示 `No new upgrade operations detected.`。以后打开新终端，启动容器后进入 `backend/`，激活虚拟环境即可运行 `pytest -q`。退出时用 `deactivate`，再用 `Set-Location ..` 回到项目根目录。
+两次 `current` 都应显示 `a26b71fc3204 (head)`，两次 `check` 都应显示 `No new upgrade operations detected.`。以后打开新终端，启动容器后进入 `backend/`，激活虚拟环境即可运行 `pytest -q`。退出时用 `deactivate`，再用 `Set-Location ..` 回到项目根目录。
 
 **日常启动不需要回滚。** 初始迁移的 `downgrade()` 会删除业务表及其中全部记录。本次仅在空测试库做过回滚与重建，见[实际输出](docs/verification/gate-02.md)。想练习如何撤销一次写入，可以运行[教程中的事务实验](docs/tutorials/gate-02.md)。
 
@@ -168,7 +175,7 @@ uvicorn app.main:app --reload --port 8000
 ### 在 Swagger 中验证
 
 1. 打开 [接口文档](http://127.0.0.1:8000/docs)，展开 `GET /api/v1/auth/me`，点击 **Try it out → Execute**。未登录返回 401。
-2. 点页面上方 **Authorize**，在 `username` 和 `password` 填入 `student1` 和上面的演示密码。其余字段保持默认，点击 **Authorize → Close**。Swagger 会调用登录接口并在后续请求中携带令牌。
+2. 点页面上方 **Authorize**，输入 `student1` 和当前密码，首次使用初始密码。点击 **Authorize → Close**。若 `GET /api/v1/auth/me` 返回 `must_change_password=true`，先调用 `POST /api/v1/auth/password`，然后 **Logout** 并用新密码重新授权。其他预置学生也须执行此步骤。
 3. 再执行 `GET /api/v1/auth/me`，应返回 200、`student1`、`student`、`C01` 和“一班”。从授权窗口点 **Logout** 再换用 `teacher1`，应看到 `teacher` 和三个为 `null` 的班级字段。
 4. 需要试注册时，展开 `POST /api/v1/auth/register`，填写未使用的 `username`、`name`、自选 `password` 与有效 `class_code`，点击 **Execute**。成功返回 201 并在开发库保留这个学生，之后用新账号授权。若只想练习且不留数据，运行下方测试。
 
@@ -177,6 +184,8 @@ uvicorn app.main:app --reload --port 8000
 | `POST /api/v1/auth/register` | JSON，只接受上述四个字段 | 201 返回学生资料。未知班级 400、重复账号 409、额外传入 `role` 或 `class_id` 等字段 422 |
 | `POST /api/v1/auth/login` | `application/x-www-form-urlencoded` 表单，字段为 `username`、`password` | 200 返回 `access_token` 与 `token_type`，凭据错误 401 |
 | `GET /api/v1/auth/me` | 请求头 `Authorization: Bearer <access_token>` | 200 返回用户及班级信息，凭证缺失、无效或过期 401 |
+| `POST /api/v1/auth/password` | 登录后提交 `current_password`、`new_password` | 204，需重新登录 |
+| `/api/v1/admin/accounts` | 管理员使用 GET 查询、POST 新建、PATCH `/{id}` 修改、POST `/{id}/password` 重置密码 | 其他角色访问返回 403 |
 
 [OpenAPI 契约](http://127.0.0.1:8000/openapi.json) 列出字段类型和响应结构。浏览器跨域来源允许 `http://localhost:5173`。在另一个已激活虚拟环境的 `backend/` 终端运行 `pytest -q`，或只运行 `pytest -q tests/test_auth.py tests/test_seed.py`。pytest 使用 `exam_test`，教师专用验证路由只挂在测试应用中。
 
@@ -344,16 +353,16 @@ exam_demo: added 2 classes, 23 users, 2 courses, 20 enrollments, 6 assignments, 
 exam_demo: added 0 classes, 0 users, 0 courses, 0 enrollments, 0 assignments, 0 submissions
 ```
 
-初始密码见本机 `.env` 的 `SEED_PASSWORD`。登录方法见 [Gate 3](#在-swagger-中验证)。主课为 **Python 程序设计（演示）**，对照课为 **数据处理基础（演示）**。
+初始密码见本机 `.env` 的 `SEED_PASSWORD`。登录方法见 [Gate 3](#在-swagger-中验证)。主课为 **Python 程序设计**，对照课为 **数据处理基础**。
 
 | 账号 | 身份和用法 |
 | --- | --- |
-| `admin` | 管理员，查看个人信息 |
+| `admin` | 管理师生账号，查看个人信息和修改本人密码 |
 | `teacher1`、`teacher2` | 张老师负责主课，面向两班。李老师负责对照课，面向一班 |
 | `student1`、`c01_02`～`c01_10` | C01（一班）共 10 人，全选主课。仅 student1 还选了对照课 |
 | `student2`、`c02_02`～`c02_10` | C02（二班）共 10 人，9 人选主课。c02_10 符合条件，尚未选课 |
 
-教师依次查 `GET /classes`、`GET /courses`、`GET /assignments?course_id=…`，按班级代码、课名和标题中的代号找实际 ID。每项 5 题，每题 20 分，依次为循环、函数、数组、字符串、文件操作。下表是首次初始化的状态。
+教师依次查 `GET /classes`、`GET /courses`、`GET /assignments?course_id=…`，按班级代码、课名和任务标题找实际 ID。下表代号仅供查阅，例如 H1 在页面上显示为「作业 1 · 基础练习」。每项 5 题，每题 20 分，依次为循环、函数、数组、字符串、文件操作。下表是首次初始化的状态。
 
 | 代号和标题 | 类型与范围 | 状态和已交人数 |
 | --- | --- | --- |
@@ -466,7 +475,7 @@ npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-分别在三个新标签页输入 [课序](http://127.0.0.1:5173) 的地址，用 `teacher1`、`student1`、`student2` 及本机 `.env` 的 `SEED_PASSWORD` 登录。每个标签页独立保存登录状态。点击头像可查看资料、退出。也可用 C01 或 C02 注册学生。管理员 `admin` 只能查看个人信息。
+分别在三个新标签页输入 [课序](http://127.0.0.1:5173) 的地址，用 `teacher1`、`student1`、`student2` 及各自当前密码登录。首次使用本机 `.env` 的 `SEED_PASSWORD`，按提示修改后重新登录。每个标签页独立保存登录状态。点击头像可查看资料、改密、退出。也可用 C01 或 C02 注册学生。
 
 1. 教师在“课程管理”新建课程，勾选一班和二班保存。两名学生分别打开“可选课程”，确认选课。教师在“学生名单”切换班级核对。
 2. **作业**。教师进入课程，新建全课作业，保留默认时段，输入题目 1+1、知识点“加法”和分值 10。保存草稿，核对满分后发布。student1 进入课程提交 2，再改为 3、选择附件并更新作业。核对回执与下载文件。重交时未选择附件会移除旧文件。
@@ -475,6 +484,13 @@ npm run dev -- --host 127.0.0.1
 5. 学生查看个人分析的正确率及趋势。教师分别进入试题分析、班级分析，选择新课及作业。一班应交 1、均分 0，二班缺交 1、均分暂无数据。切换课程确认任务和班级重新匹配。
 
 ### 自动复验
+
+先在网页分别完成 `student1`、`student2` 首次改密。在运行脚本的 PowerShell 7 终端执行下列命令。若教师也改过密码，请同样设置 `TEACHER1_PASSWORD`。脚本不会代替用户重置密码。验收后关闭该终端即可清除进程变量。
+
+```powershell
+$env:STUDENT1_PASSWORD = Read-Host "student1 当前密码" -MaskInput
+$env:STUDENT2_PASSWORD = Read-Host "student2 当前密码" -MaskInput
+```
 
 在已安装 Edge 的本机另开终端，进入 `frontend/`，保持上述两个服务运行。**只对演示库运行浏览器脚本**。脚本先核对 Gate 6 的原始课程名和 H1、T1、D1 样例，再通过网页新增带时间戳的课程、选课记录、任务、答卷和附件。这些演练记录会保留。若已改名或修改样例，请按上面的手工步骤验证。
 

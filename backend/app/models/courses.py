@@ -40,6 +40,9 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(100))
     password_hash: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(server_default="true")
+    must_change_password: Mapped[bool] = mapped_column(server_default="false")
+    session_version: Mapped[int] = mapped_column(server_default="0")
     role: Mapped[str] = mapped_column(String(16))
     class_id: Mapped[int | None] = mapped_column(ForeignKey("classes.id"))
 
