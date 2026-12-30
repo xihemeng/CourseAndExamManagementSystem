@@ -1,10 +1,10 @@
 # 课程与考试管理系统
 
-已完成 Gate 0～6。Docker Desktop 运行 PostgreSQL 16 和 Redis 7，Windows 上的 FastAPI 后端提供注册登录、建课选课、作业与测试、阅卷、成绩查询和教学分析。想直接看两班成绩和三类分析，请按 [Gate 6 独立演示库](#gate-6-独立演示库) 启动。也可以用开发库的基础账号在 [Swagger](http://127.0.0.1:8000/docs) 从头完成[师生演示](#gate-4-从建课到查分)。业务网页从 Gate 7 开始接入。
+已完成 Gate 0～7。Docker Desktop 运行 PostgreSQL 16 和 Redis 7，宿主机运行 FastAPI 和 React。首次体验请先启动 [Gate 6 独立演示库](#gate-6-独立演示库)和后端，再打开 [Gate 7 业务网页](#gate-7-浏览器验收)，从建课、选课到查分和分析走完师生流程。也可用开发库的基础账号在 [Swagger](http://127.0.0.1:8000/docs) 完成[接口演示](#gate-4-从建课到查分)。
 
-[开发计划](BasicSystemDevelopment.md) · [Gate 1 环境教程](docs/tutorials/gate-01.md) · [Gate 2 数据库教程](docs/tutorials/gate-02.md) · [Gate 3 登录与权限教程](docs/tutorials/gate-03.md) · [Gate 4 交卷与批改教程](docs/tutorials/gate-04.md) · [Gate 5 分析教程](docs/tutorials/gate-05.md) · [Gate 6 演示教程](docs/tutorials/gate-06.md)
+[开发计划](BasicSystemDevelopment.md) · [Gate 1 环境教程](docs/tutorials/gate-01.md) · [Gate 2 数据库教程](docs/tutorials/gate-02.md) · [Gate 3 登录与权限教程](docs/tutorials/gate-03.md) · [Gate 4 交卷与批改教程](docs/tutorials/gate-04.md) · [Gate 5 分析教程](docs/tutorials/gate-05.md) · [Gate 6 演示教程](docs/tutorials/gate-06.md) · [Gate 7 前端教程](docs/tutorials/gate-07.md)
 
-验收记录可按阶段查看 [Gate 0～1](docs/verification/gate-00-01.md)、[Gate 2](docs/verification/gate-02.md)、[Gate 3](docs/verification/gate-03.md)、[Gate 4](docs/verification/gate-04.md)、[Gate 5](docs/verification/gate-05.md)、[Gate 6](docs/verification/gate-06.md)。
+验收记录可按阶段查看 [Gate 0～1](docs/verification/gate-00-01.md)、[Gate 2](docs/verification/gate-02.md)、[Gate 3](docs/verification/gate-03.md)、[Gate 4](docs/verification/gate-04.md)、[Gate 5](docs/verification/gate-05.md)、[Gate 6](docs/verification/gate-06.md)、[Gate 7](docs/verification/gate-07.md)。
 
 ## 先把环境跑起来
 
@@ -403,5 +403,38 @@ Get-CimInstance Win32_Service -Filter "Name='postgresql-x64-17'" |
 | [业务层](backend/app/services/)、[数据访问](backend/app/repositories/) 和 [请求响应模型](backend/app/schemas/) | 课程归属、任务状态、提交和批改事务、数据库查询、输入与输出字段 |
 | [分析查询](backend/app/repositories/analysis.py)、[分析服务](backend/app/services/analysis.py) 和 [响应模型](backend/app/schemas/analysis.py) | 班级范围、逐题聚合、区分度、个人趋势、分数段及知识点排行 |
 | [backend/tests/](backend/tests/) | 配置、数据库、登录、权限、初始化、师生业务、并发与分析测试 |
-| [frontend/](frontend/) | Gate 7 开始接入网页 |
+| [前端入口](frontend/src/main.tsx)、[API 客户端](frontend/src/api/client.ts)、[浏览器验收](frontend/verify.mjs) | 角色路由、接口凭据、异常恢复和师生流程 |
 | [docs/tutorials/](docs/tutorials/) | 从 Gate 1 起，每阶段一份入门教程，结合项目代码、动手练习和面试常见问题 |
+
+## Gate 7 浏览器验收
+
+按 Gate 6 启动连接 `exam_demo` 的后端，保持服务运行。另开 PowerShell，在项目根目录执行以下命令。首次安装或锁文件有变化时运行 `npm ci`。开发服务器默认把 `/api` 代理到 `http://127.0.0.1:8000`。需要自定义时，在启动 Vite 或构建前设置 `VITE_API_URL`，地址要包含 `/api/v1`。跨域访问还需后端允许相应来源。
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev -- --host 127.0.0.1
+```
+
+分别在三个新标签页输入 [课序](http://127.0.0.1:5173) 的地址，用 `teacher1`、`student1`、`student2` 及本机 `.env` 的 `SEED_PASSWORD` 登录。每个标签页独立保存登录状态。点击头像可查看资料、退出。也可用 C01 或 C02 注册学生。管理员 `admin` 只能查看个人信息。
+
+1. 教师在“课程管理”新建课程，勾选一班和二班保存。两名学生分别打开“可选课程”，确认选课。教师在“学生名单”切换班级核对。
+2. **作业**。教师进入课程，新建全课作业，保留默认时段，输入题目 1+1、知识点“加法”和分值 10。保存草稿，核对满分后发布。student1 进入课程提交 2，再改为 3、选择附件并更新作业。核对回执与下载文件。重交时未选择附件会移除旧文件。
+3. 教师提前结束任务。学生刷新，确认不能重交。教师从任务详情进入“批改与成绩”，查看答卷和附件，评 0 分并提交。学生刷新，只看到成绩未公布。教师核对总分和所有班级待批数后公布。学生在“我的成绩”展开题目，检查零分和正误。
+4. **测试**。另建一班测试，题目同上。student2 在列表看不到测试，打开同一详情链接显示无权限。student1 查看倒计时，空答点击交卷并取消，再答 2 并确认交卷。刷新核对只读回执。教师提前结束、评 10 分并公布，学生查分。
+5. 学生查看个人分析的正确率及趋势。教师分别进入试题分析、班级分析，选择新课及作业。一班应交 1、均分 0，二班缺交 1、均分暂无数据。切换课程确认任务和班级重新匹配。
+
+### 自动复验
+
+在已安装 Edge 的本机另开终端，进入 `frontend/`，保持上述两个服务运行。**只对演示库运行浏览器脚本**。脚本先核对 Gate 6 的原始课程名和 H1、T1、D1 样例，再通过网页新增带时间戳的课程、选课记录、任务、答卷和附件。这些演练记录会保留。若已改名或修改样例，请按上面的手工步骤验证。
+
+```powershell
+npm run check:api
+npm run lint
+npm run build
+npm run verify
+```
+
+脚本会在控制台打印作业详情路径。若只需验证已上传的附件，设置 `$env:CHECK_PATH = '/tasks/实际作业ID'` 后运行 `npm run verify`，再执行 `Remove-Item Env:CHECK_PATH`。这条路径仅适用于脚本创建且附件内容为 `gate7` 的作业。用 `UI_URL` 可切换本机前端地址。
+
+接口变更后，在后端运行时用 `npx openapi-typescript http://127.0.0.1:8000/openapi.json -o src/api/schema.d.ts` 更新类型。详见[前端教程](docs/tutorials/gate-07.md)和[验收记录](docs/verification/gate-07.md)。

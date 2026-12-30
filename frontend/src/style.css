@@ -1,0 +1,295 @@
+@import "tailwindcss";
+body {
+  background: #f2f5fb;
+  color: #191f38;
+  font:
+    16px/1.6 "Segoe UI",
+    "Microsoft YaHei",
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+aside {
+  overflow-y: auto;
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: 18.4%;
+  background: white;
+  padding: 2.4vw 1vw;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 4px 0 16px #22346408;
+}
+strong,
+nav a,
+.profile,
+.row,
+small,
+main a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+strong {
+  font-size: 29px;
+  margin: 0 1vw 3vw;
+  font-weight: 800;
+}
+nav a,
+.profile {
+  padding: 15px 1.4vw;
+  color: inherit;
+  font-size: 17px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+}
+nav a.active,
+nav a:hover {
+  color: #4139c5;
+  background: #ecebff;
+}
+.profile {
+  margin-top: auto;
+  border-top: 1px solid #dde2ed;
+  border-radius: 0;
+  padding-top: 25px;
+  gap: 8px;
+  padding-inline: 0.75vw;
+}
+.profile svg:first-child {
+  background: #eeedff;
+  color: #655ade;
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+  padding: 9px;
+}
+.profile svg:last-child {
+  margin-left: auto;
+  width: 18px;
+}
+main {
+  margin-left: 18.4%;
+  padding: 4vw 3.5vw;
+  max-width: 1550px;
+}
+h1 {
+  font-size: clamp(26px, 3vw, 42px);
+  font-weight: 750;
+  margin-bottom: 26px;
+}
+h2,
+summary {
+  font-size: 21px;
+  font-weight: 650;
+  margin-bottom: 12px;
+}
+p,
+small {
+  color: #515c74;
+  margin: 9px 0;
+  white-space: pre-wrap;
+}
+small {
+  gap: 10px;
+  font-size: 15px;
+  margin: 5px 0;
+}
+small svg {
+  width: 19px;
+  height: 19px;
+}
+section {
+  background: white;
+  border-radius: 14px;
+  padding: 25px;
+  box-shadow: 0 5px 16px #273b6810;
+  margin-bottom: 18px;
+  min-width: 0;
+}
+.course {
+  padding: 2.2vw 1.8vw 1.8vw;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.course > div > svg {
+  background: #ebebff;
+  border-radius: 13px;
+  color: #5147d7;
+  width: clamp(64px, 7vw, 108px);
+  height: auto;
+  padding: 5%;
+  flex: none;
+}
+.course:nth-child(even) > div > svg {
+  background: #d5f6e7;
+  color: #198562;
+}
+footer {
+  border-top: 1px solid #d0d7e4;
+  padding-top: 20px;
+  margin-top: 24px;
+}
+.row {
+  flex-wrap: wrap;
+}
+.tabs {
+  display: flex;
+  border-bottom: 1px solid #ccd4e5;
+  margin-bottom: 32px;
+  gap: 30px;
+}
+.tabs button {
+  background: transparent;
+  color: #586175;
+  border-radius: 0;
+  font-size: 18px;
+  padding: 8px 10px 13px;
+}
+.tabs .chosen {
+  color: #4239cd;
+  border-bottom: 4px solid #5148dd;
+}
+button,
+.btn {
+  background: #5045d9;
+  color: white;
+  padding: 10px 18px;
+  border-radius: 9px;
+  font-weight: 600;
+}
+button,
+summary,
+select {
+  cursor: pointer;
+}
+button:hover,
+main a:hover {
+  filter: brightness(0.83);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+main a,
+.link {
+  font-weight: 600;
+  color: #483ed3;
+  background: transparent;
+  padding: 0;
+  gap: 8px;
+}
+form {
+  display: grid;
+  gap: 18px;
+}
+fieldset {
+  border-top: 1px solid #dde3ee;
+  padding: 18px 0;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+input:not([type="checkbox"]),
+textarea,
+select {
+  background: white;
+  border: 1px solid #cbd2e1;
+  border-radius: 8px;
+  padding: 10px 12px;
+  max-width: 100%;
+  min-width: 0;
+}
+input:not([type="checkbox"]),
+textarea {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+}
+input[type="checkbox"] {
+  margin-right: 6px;
+}
+input::file-selector-button {
+  color: #453bce;
+  margin-right: 12px;
+  cursor: pointer;
+}
+textarea {
+  min-height: 110px;
+}
+[role="alert"] {
+  color: #ba3443;
+}
+table {
+  width: 100%;
+  text-align: left;
+  white-space: nowrap;
+}
+td,
+th {
+  padding: 14px;
+  border-bottom: 1px solid #e2e6ef;
+}
+th {
+  color: #64708d;
+}
+@media (max-width: 900px) {
+  aside {
+    position: static;
+    width: 100%;
+    padding: 14px;
+  }
+  strong {
+    font-size: 23px;
+    margin-bottom: 10px;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  nav a {
+    flex: none;
+    padding: 9px;
+    font-size: 14px;
+    gap: 5px;
+  }
+  nav svg {
+    width: 18px;
+  }
+  .profile {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    padding: 0;
+    border: 0;
+    font-size: 14px;
+    max-width: 50%;
+  }
+  .profile span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  td,
+  th {
+    padding: 10px 6px;
+    font-size: 14px;
+  }
+  .profile small,
+  .profile svg:last-child {
+    display: none;
+  }
+  main {
+    margin: 0;
+    padding: 20px 4vw;
+  }
+  .course,
+  section {
+    padding: 18px;
+  }
+  h2 {
+    font-size: 18px;
+  }
+  small {
+    font-size: 14px;
+  }
+}
