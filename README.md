@@ -1,10 +1,10 @@
 # 课程与考试管理系统
 
-已完成 Gate 0～3。Docker Desktop 运行 PostgreSQL 16 和 Redis 7，Windows 上的 FastAPI 后端提供学生注册、登录和个人信息查询。初始化开发库后可用五个演示账号在 [Swagger](http://127.0.0.1:8000/docs) 操作。业务网页从 Gate 7 开始接入。
+已完成 Gate 0～4。Docker Desktop 运行 PostgreSQL 16 和 Redis 7，Windows 上的 FastAPI 后端提供注册登录、建课选课、作业与测试、阅卷和成绩查询。初始化开发库后可用基础账号在 [Swagger](http://127.0.0.1:8000/docs) 完成[师生演示](#gate-4-从建课到查分)。业务网页从 Gate 7 开始接入。
 
-[开发计划](BasicSystemDevelopment.md) · [Gate 1 环境教程](docs/tutorials/gate-01.md) · [Gate 2 数据库教程](docs/tutorials/gate-02.md) · [Gate 3 登录与权限教程](docs/tutorials/gate-03.md)
+[开发计划](BasicSystemDevelopment.md) · [Gate 1 环境教程](docs/tutorials/gate-01.md) · [Gate 2 数据库教程](docs/tutorials/gate-02.md) · [Gate 3 登录与权限教程](docs/tutorials/gate-03.md) · [Gate 4 交卷与批改教程](docs/tutorials/gate-04.md)
 
-验收记录可按阶段查看 [Gate 0～1](docs/verification/gate-00-01.md)、[Gate 2](docs/verification/gate-02.md)、[Gate 3](docs/verification/gate-03.md)。
+验收记录可按阶段查看 [Gate 0～1](docs/verification/gate-00-01.md)、[Gate 2](docs/verification/gate-02.md)、[Gate 3](docs/verification/gate-03.md)、[Gate 4](docs/verification/gate-04.md)。
 
 ## 先把环境跑起来
 
@@ -130,6 +130,95 @@ uvicorn app.main:app --reload --port 8000
 
 [OpenAPI 契约](http://127.0.0.1:8000/openapi.json) 列出字段类型和响应结构。浏览器跨域来源允许 `http://localhost:5173`。在另一个已激活虚拟环境的 `backend/` 终端运行 `pytest -q`，或只运行 `pytest -q tests/test_auth.py tests/test_seed.py`。pytest 使用 `exam_test`，教师专用验证路由只挂在测试应用中。
 
+## Gate 4 从建课到查分
+
+从 Gate 3 继续时沿用原有依赖和数据库版本。按[账号与登录](#gate-3-账号与登录)启动服务，打开 [Swagger](http://127.0.0.1:8000/docs)。可用三个浏览器标签页分别授权 `teacher1`、`student1`、`student2`。同一标签页换人需先退出原账号。不确定身份时执行 `GET /auth/me`。
+
+下文省略 `/api/v1`。展开对应接口，点 **Try it out**，填写路径参数、查询参数或请求体，再点 **Execute**。手动操作会保留开发库里的课程、提交和附件。只想验证功能且不保留数据时，在已激活虚拟环境的 `backend/` 中运行 `pytest -q tests/test_coursework.py tests/test_concurrent_submission.py`。
+
+### 1. 建课、选课和核对名单
+
+| 身份 | 操作 | 应看到的结果 |
+| --- | --- | --- |
+| teacher1 | `GET /classes` | 根据 `code` 找出 C01、C02 的 `id` |
+| teacher1 | `POST /courses`，例 `{"name":"程序设计（Gate 4 演示）","class_ids":[1,2]}`，替换为刚查到的两个 ID | 201。保存课程 `id`，检查 `teacher_id` 和两个班级。需要改名或增加班级时用 `PATCH /courses/{id}`，`class_ids` 只追加 |
+| student1、student2 | 各执行 `GET /courses`，找到刚建的课程，再分别 `POST /courses/{id}/enroll` | 选课前 `enrolled=false`，选课返回 201，再查变为 `true`。无需传班级。重复选课返回 409 |
+| teacher1 | `GET /courses/{id}/students`，分别省略和填写 `class_id` | 该课共两人，按班各一人。teacher2 查询同一名单返回 403 |
+
+### 2. 发布全课作业和一班测试
+
+teacher1 执行两次 `POST /assignments`。下方的 `course_id=10`、一班 `target_class_id=1` 和时间均为示例。**换成实际 ID 和包含当前时刻的时间段**，可以在 PowerShell 用以下命令生成开始和结束时间。保留时区，末尾的 `Z` 表示 UTC。
+
+```powershell
+$now = [DateTime]::UtcNow
+$now.AddMinutes(-5).ToString('yyyy-MM-ddTHH:mm:ssZ')
+$now.AddHours(1).ToString('yyyy-MM-ddTHH:mm:ssZ')
+```
+
+全课作业
+
+```json
+{
+  "course_id": 10, "target_class_id": null,
+  "type": "homework", "title": "循环与函数作业",
+  "starts_at": "2026-12-30T00:00:00Z", "ends_at": "2026-12-30T01:00:00Z",
+  "questions": [
+    {"position": 1, "content": "range(3) 循环几次？", "knowledge_point": "循环", "max_score": 6},
+    {"position": 2, "content": "解释 return 的作用。", "knowledge_point": "函数", "max_score": 4}
+  ]
+}
+```
+
+一班测试
+
+```json
+{
+  "course_id": 10, "target_class_id": 1,
+  "type": "test", "title": "一班小测",
+  "starts_at": "2026-12-30T00:00:00Z", "ends_at": "2026-12-30T01:00:00Z",
+  "questions": [
+    {"position": 1, "content": "写出 list(range(2,8,2)) 的值。", "knowledge_point": "循环", "max_score": 5},
+    {"position": 2, "content": "abs(-4) 的值是多少？", "knowledge_point": "函数", "max_score": 5}
+  ]
+}
+```
+
+两次均应返回 201、`status=draft`、`max_score=10`。分别记录任务的 `id`。需要修改时，发布前执行 `PATCH /assignments/{id}`，只填要改的字段。传 `questions` 会整体替换题目，传 `target_class_id: null` 会改为面向全课。
+
+1. teacher1 分别执行 `POST /assignments/{id}/publish`。成功后题目和受众锁定。以上时段换对后状态为 `active`。若为 `scheduled`，开始前学生的 `questions` 为空。
+2. 两名学生执行 `GET /assignments`，用 `course_id` 筛选，亦可组合 `type` 和 `status`。student1 看到两项，student2 只看到作业。student2 直接请求一班测试的 `GET /assignments/{id}` 返回 403。
+3. student1 分别执行 `GET /assignments/{id}`。按题目顺序记下两组 `questions[].id`。下一步的 `question_id` 必须取这里的 ID，`position` 只表示题号。
+
+### 3. 作业重交与测试交卷
+
+student1 在 `POST /assignments/{id}/submissions` 的 `id` 填任务 ID。此接口用 `multipart/form-data`，在 **answers** 文本框粘贴整段 JSON 数组，每题都要有一行，留空的题填 `"answer_text":""`。下面假定作业题目 ID 为 11、12，测试为 21、22，请换成实际值。
+
+| 操作 | answers | 其他字段与结果 |
+| --- | --- | --- |
+| 第一次交作业 | `[{"question_id":11,"answer_text":"2"},{"question_id":12,"answer_text":"返回结果"}]` | `confirmed=false`，可在 `file` 选一个文本文件。200，保存答卷 `id` 和 `submitted_at` |
+| 截止前更新作业 | `[{"question_id":11,"answer_text":"3"},{"question_id":12,"answer_text":"返回结果"}]` | 再次选择想保留的附件。200，答卷 ID 相同，时间和答案更新。不传文件会移除原附件 |
+| 确认测试交卷 | `[{"question_id":21,"answer_text":"[2,4,6]"},{"question_id":22,"answer_text":"3"}]` | 改用测试任务 ID，清空 `file`，核对后选 `confirmed=true`。200，保存测试答卷 ID。再次交卷返回 409 |
+
+**Swagger 会保留上次选中的文件。** 从作业切到测试时，确认文件框显示未选择文件，并取消勾选文件的 **Send empty value**。若浏览器仍保留附件，可另开一个 Swagger 标签页登录 student1，再只填测试字段。测试带附件会返回 400。
+
+执行 `GET /assignments/{id}/submissions/me`，核对两份答卷均为 `submitted`，作业第一题是 `3`。若交卷请求超时，也先用这个接口确认服务器是否已收到。student2 在本次演示中不提交作业，用于核对未交名单。
+
+### 4. 教师阅卷、统一公布、学生查分
+
+1. teacher1 对两个任务分别执行 `POST /assignments/{id}/close`。返回 `closed`，实际截止时间为 `effective_ends_at`。已经自然截止的任务可跳过此步。此后交卷或更新作业均返回 409。
+2. teacher1 执行 `GET /assignments/{id}/submissions`。作业名单中 student1 为 `submitted`，student2 为 `missing`。一班测试只有 student1。填 `class_id` 可按班查看。用列表的 **submission_id** 请求 `GET /submissions/{id}` 查看答卷。若 `has_attachment=true`，可用 `GET /submissions/{id}/attachment` 下载。下载名为 `submission-答卷ID.bin`，示例文本可用记事本打开。
+3. teacher1 对两份答卷分别执行 `POST /submissions/{id}/grade`。路径填写**答卷 ID**，请求体为下表的 JSON 数组，仍要替换题目 ID。逐题得分最多两位小数，空题评 0 分。未公布前允许重新批改。
+4. teacher1 执行 `GET /assignments/{id}/grades?class_id=一班ID`，核对总分。二班作业应为 `missing` 且总分为 `null`。此时 student1 查 `GET /students/me/grades` 还看不到这两项，查询本人答卷能看到 `graded`，总分、评分时间、逐题得分和正误均为 `null`。
+5. teacher1 对每个任务分别执行 `POST /assignments/{id}/publish-grades`，成功为 204，响应体为空。任务至少要有一份答卷，且已提交的答卷全部批改完成。未交学生不阻塞公布。再次批改或公布返回 409。
+6. student1 再执行 `GET /students/me/grades` 和两次 `GET /assignments/{id}/submissions/me`。应看到下表结果，只有满分题的 `is_correct` 为 `true`。student2 查不到这两项成绩。
+
+| 任务 | 批改请求体 | 已公布成绩 |
+| --- | --- | --- |
+| 作业 | `[{"question_id":11,"score":6},{"question_id":12,"score":3}]` | 6 + 3 = 9 / 10，第二题有部分得分 |
+| 测试 | `[{"question_id":21,"score":5},{"question_id":22,"score":0}]` | 5 + 0 = 5 / 10，第二题为零分 |
+
+提交窗口以服务端时间为准，含开始时刻，不含实际截止时刻。实际截止时刻及之后选课的学生在本人任务列表中显示 `not_required`，不计入应交名单。作业附件保存在 `backend/uploads/`，通过身份校验后才可下载。详细规则和回滚实验见 [Gate 4 教程](docs/tutorials/gate-04.md)。
+
 ## 地址与配置
 
 | 用途 | Windows 上的默认地址 | 配置项 |
@@ -187,8 +276,8 @@ Get-CimInstance Win32_Service -Filter "Name='postgresql-x64-17'" |
 | [配置](backend/app/core/config.py) 和 [会话](backend/app/db/session.py) | 按环境选择数据库，创建引擎与会话工厂 |
 | [模型](backend/app/models/) 和 [迁移](backend/alembic/) | 查看表结构、约束和建表顺序 |
 | [初始化账号](backend/scripts/seed.py) 和 [认证工具](backend/app/core/security.py) | 演示数据、bcrypt、JWT |
-| [应用入口](backend/app/main.py)、[路由](backend/app/api/auth.py) 和 [依赖](backend/app/api/deps.py) | HTTP 接口、会话、身份与角色校验 |
-| [业务层](backend/app/services/auth.py)、[数据访问](backend/app/repositories/users.py) 和 [请求响应模型](backend/app/schemas/auth.py) | 注册事务、用户查询、输入与输出字段 |
-| [backend/tests/](backend/tests/) | 配置、数据库、登录、权限和初始化测试 |
+| [应用入口](backend/app/main.py)、[路由](backend/app/api/) 和 [依赖](backend/app/api/deps.py) | HTTP 接口、会话、身份与角色校验 |
+| [业务层](backend/app/services/)、[数据访问](backend/app/repositories/) 和 [请求响应模型](backend/app/schemas/) | 课程归属、任务状态、提交和批改事务、数据库查询、输入与输出字段 |
+| [backend/tests/](backend/tests/) | 配置、数据库、登录、权限、初始化、师生业务与并发测试 |
 | [frontend/](frontend/) | Gate 7 开始接入网页 |
 | [docs/tutorials/](docs/tutorials/) | 从 Gate 1 起，每阶段一份入门教程，结合项目代码、动手练习和面试常见问题 |

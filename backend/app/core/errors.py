@@ -19,3 +19,15 @@ class Unauthorized(DomainError):
 
 class Forbidden(DomainError):
     pass
+
+
+class InvalidInput(DomainError):
+    pass
+
+
+class NotFound(DomainError):
+    pass
+
+
+class Conflict(DomainError):
+    pass

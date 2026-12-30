@@ -38,3 +38,8 @@ def require_role(*roles: str) -> Callable[[User], User]:
         return user
 
     return check
+
+
+Teacher = Annotated[User, Depends(require_role("teacher"))]
+Student = Annotated[User, Depends(require_role("student"))]
+Participant = Annotated[User, Depends(require_role("teacher", "student"))]
