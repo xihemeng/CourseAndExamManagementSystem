@@ -17,7 +17,8 @@ from scripts.seed import main, seed_base, seed_demo
 
 
 @pytest.mark.parametrize(
-    "env, database", [("test", "exam_demo"), ("development", "exam"), ("development", "exam_test")]
+    "env, database",
+    [("test", "exam_demo"), ("development", "exam"), ("development", "exam_test")],
 )
 def test_demo_command_rejects_other_targets(monkeypatch, env, database):
     monkeypatch.setenv("APP_ENV", env)
@@ -27,9 +28,9 @@ def test_demo_command_rejects_other_targets(monkeypatch, env, database):
         main()
 
 
-def test_demo_matches_rosters_grades_and_charts(db_session):
+def test_demo_matches_rosters_grades_and_charts(db_session, credentials):
     db = db_session
-    assert seed_demo(db, "demo-password") == {
+    assert seed_demo(db, credentials("demo-password")) == {
         "classes": 2,
         "users": 23,
         "courses": 2,
@@ -39,7 +40,7 @@ def test_demo_matches_rosters_grades_and_charts(db_session):
     }
     people = {u.username: u for u in db.scalars(select(User))}
     teacher, student = people["teacher1"], people["student1"]
-    assert all(u.must_change_password == (u.role == "student") for u in people.values())
+    assert all(u.must_change_password for u in people.values())
     assert all("演示" not in t for t in db.scalars(select(Assignment.title)))
     assert all("演示" not in n for n in db.scalars(select(Course.name)))
     a, b = student.class_id, people["student2"].class_id
@@ -109,10 +110,10 @@ def test_demo_matches_rosters_grades_and_charts(db_session):
     assert [e.total_score for e in analysis.personal(db, student, control.id).trend] == [70]
 
 
-def test_demo_papers_have_consistent_times_and_answers(db_session, monkeypatch):
+def test_demo_papers_have_consistent_times_and_answers(db_session, monkeypatch, credentials):
     monkeypatch.setattr("scripts.seed.hash_password", lambda _: "unused")
     db = db_session
-    seed_demo(db, "demo-password")
+    seed_demo(db, credentials("demo-password"))
     papers = db.scalars(select(Submission)).all()
     assert Counter(p.status for p in papers) == {"graded": 33, "submitted": 7}
     for paper in papers:
@@ -142,11 +143,13 @@ def _snapshot(db):
     }
 
 
-def test_demo_preserves_base_renames_manual_submissions_and_enrollments(db_session, monkeypatch):
+def test_demo_preserves_base_renames_manual_submissions_and_enrollments(
+    db_session, monkeypatch, credentials
+):
     db = db_session
     monkeypatch.setattr("scripts.seed.hash_password", lambda password: f"test-{password}")
-    assert seed_base(db, "original") == (2, 5)
-    assert seed_demo(db, "new")["users"] == 18
+    assert seed_base(db, credentials("original")) == (2, 5)
+    assert seed_demo(db, credentials("new"))["users"] == 18
     assert users.find_user(db, "student1").password_hash == "test-original"
     course = db.scalar(select(Course).filter_by(name=demo_data.MAIN))
     course.name = "教师已改名"
@@ -156,15 +159,17 @@ def test_demo_preserves_base_renames_manual_submissions_and_enrollments(db_sessi
     ):
         student = users.find_user(db, "c01_02" if task.type == "homework" else "student1")
         detail = assignments.detail(db, student, task.id)
-        answers = [AnswerInput(question_id=q.id, answer_text="我的答案") for q in detail.questions]
+        answers = [
+            AnswerInput(question_id=q.id, answer_text="我的答案") for q in detail.questions
+        ]
         submissions.submit(db, student, task.id, answers, True, None)
     before = _snapshot(db)
     db.commit()
-    assert set(seed_demo(db, "changed").values()) == {0}
+    assert set(seed_demo(db, credentials("changed")).values()) == {0}
     assert _snapshot(db) == before
 
 
-def test_demo_course_collision_rolls_back_the_whole_run(db_session, monkeypatch):
+def test_demo_course_collision_rolls_back_the_whole_run(db_session, monkeypatch, credentials):
     monkeypatch.setattr("scripts.seed.hash_password", lambda _: "unused")
     db = db_session
     db.add(User(username="teacher2", name="已存在", role="teacher", password_hash="unused"))
@@ -172,7 +177,7 @@ def test_demo_course_collision_rolls_back_the_whole_run(db_session, monkeypatch)
     db.add(Course(name=demo_data.CONTROL, teacher_id=users.find_user(db, "teacher2").id))
     db.commit()
     with pytest.raises(ValueError, match="Conflicting demo"):
-        seed_demo(db, "demo-password")
+        seed_demo(db, credentials("demo-password"))
     assert db.scalar(select(Class)) is None
     assert db.scalar(select(Submission)) is None
     assert db.scalars(select(Course.name)).all() == [demo_data.CONTROL]

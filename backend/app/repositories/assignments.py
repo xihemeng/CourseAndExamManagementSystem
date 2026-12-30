@@ -34,9 +34,10 @@ def visible_tasks(db: Session, user: User, course_id: int | None, kind: str | No
                 Submission,
                 and_(Submission.assignment_id == Assignment.id, Submission.student_id == user.id),
             )
-            .add_columns(Enrollment.enrolled_at, Submission.status)
+            .add_columns(Enrollment, Submission.status)
             .where(
                 Enrollment.student_id == user.id,
+                Enrollment.withdrawn_at.is_(None),
                 Assignment.published_at.is_not(None),
                 or_(
                     Assignment.target_class_id.is_(None),

@@ -49,6 +49,7 @@ def answers(db: Session, submission_id: int):
 
 def roster_query():
     """One row per required student and task, even if no paper was submitted."""
+    deadline = func.least(Assignment.ends_at, Assignment.closed_at)
     return (
         select(Enrollment, Submission)
         .select_from(Assignment)
@@ -57,7 +58,7 @@ def roster_query():
             and_(
                 Enrollment.course_id == Assignment.course_id,
                 # PostgreSQL LEAST ignores a NULL closed_at, matching assignments.deadline.
-                Enrollment.enrolled_at < func.least(Assignment.ends_at, Assignment.closed_at),
+                Enrollment.enrolled_at < deadline,
                 or_(
                     Assignment.target_class_id.is_(None),
                     Assignment.target_class_id == Enrollment.class_id,
@@ -70,6 +71,17 @@ def roster_query():
                 Submission.student_id == Enrollment.student_id,
                 Submission.assignment_id == Assignment.id,
             ),
+        )
+        # Submitted papers remain gradable after a withdrawal. Otherwise only
+        # count students who were enrolled at the effective deadline.
+        .where(
+            or_(
+                Submission.id.is_not(None),
+                and_(
+                    or_(Enrollment.withdrawn_at.is_(None), Enrollment.withdrawn_at >= deadline),
+                    ~Enrollment.absences.contains(deadline),
+                ),
+            )
         )
     )
 
@@ -128,5 +140,7 @@ def published_grades(db: Session, student_id: int):
             Question,
             func.sum(Question.max_score).over(partition_by=Submission.id),
         )
-        .order_by(Assignment.grades_published_at.desc(), Assignment.id.desc(), Question.position)
+        .order_by(
+            Assignment.grades_published_at.desc(), Assignment.id.desc(), Question.position
+        )
     ).all()

@@ -13,7 +13,7 @@ function Download({ paper: p }: { paper: Paper }) {
       });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(r.data);
-      a.download = "submission-" + p.id + ".bin";
+      a.download = p.file_name || "submission-" + p.id + ".bin";
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     },
@@ -28,6 +28,7 @@ function Download({ paper: p }: { paper: Paper }) {
       >
         下载附件
       </button>
+      {p.file_name && <small>{p.file_name}</small>}
       <ErrorText error={download.error} />
     </>
   ) : null;

@@ -1,17 +1,31 @@
 """Prepare the local Gate 1 services. Run from a checkout with Docker Desktop open."""
 
+import re
 import secrets
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+STAFF_KEYS = ("SEED_ADMIN_PASSWORD", "SEED_TEACHER1_PASSWORD", "SEED_TEACHER2_PASSWORD")
 
 
 def prepare_env() -> None:
     path = ROOT / ".env"
     if path.exists():
-        if "REPLACE_" in path.read_text(encoding="utf-8"):
+        existing = path.read_text(encoding="utf-8")
+        if "REPLACE_" in existing:
             raise SystemExit("Replace the placeholders in .env before starting Docker.")
+        missing = [
+            key
+            for key in STAFF_KEYS
+            if not re.search(rf"(?m)^\s*(?:export\s+)?{key}\s*=", existing)
+        ]
+        if missing:
+            with path.open("a", encoding="utf-8") as file:
+                file.write(
+                    "\n" + "".join(f"{key}={secrets.token_urlsafe(18)}\n" for key in missing)
+                )
+            print("Added missing staff credentials to .env", flush=True)
         print("Keeping existing .env", flush=True)
         return
 
@@ -20,6 +34,8 @@ def prepare_env() -> None:
     config = template.replace("REPLACE_DB_PASSWORD", secrets.token_hex(24))
     config = config.replace("REPLACE_JWT_SECRET", secrets.token_hex(32))
     config = config.replace("REPLACE_SEED_PASSWORD", secrets.token_urlsafe(18))
+    for key in STAFF_KEYS:
+        config = config.replace("REPLACE_" + key, secrets.token_urlsafe(18))
     with path.open("x", encoding="utf-8") as file:
         file.write(config)
     print("Created .env with local credentials", flush=True)
@@ -39,8 +55,19 @@ def compose(*args: str) -> str:
 
 def sql(database: str, statement: str) -> str:
     return compose(
-        "exec", "-T", "db", "psql", "-X", "-v", "ON_ERROR_STOP=1",
-        "-U", "exam", "-d", database, "-Atc", statement,
+        "exec",
+        "-T",
+        "db",
+        "psql",
+        "-X",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        "exam",
+        "-d",
+        database,
+        "-Atc",
+        statement,
     )
 
 

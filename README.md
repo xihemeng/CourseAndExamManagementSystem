@@ -8,16 +8,22 @@
 
 ## 账号管理与首次登录
 
-- 升级前备份数据库。全容器模式重新构建并启动时自动迁移，宿主机模式在 `backend/` 对每个使用的数据库执行 `alembic upgrade head` 并重启服务。升级后旧登录凭证失效，请重新登录。迁移会更新预置课程和任务的旧标题，保留教师自定义课名、答卷与分数。
+- 升级前备份数据库，保留原来的 `SEED_PASSWORD`，在项目根目录执行 `python -c "from backend.scripts.init_dev import prepare_env; prepare_env()"` 补齐缺失的教职工初始密码。全容器模式重新构建并启动时自动迁移，宿主机模式在 `backend/` 对每个使用的数据库执行 `alembic upgrade head` 并重启服务。迁移会为密码仍与 `SEED_PASSWORD` 相同的预置管理员和教师更换初始密码，撤销其旧会话，保留已自选的密码。若以前更换过 `SEED_PASSWORD`，请先核对原值，避免漏掉使用旧共用密码的账号。
 - `admin` 登录后进入「账号管理」，可按账号、姓名、班级或角色查找用户，新建学生和教师、更正姓名、重置密码、停用和启用。学生须选择已有班级。停用保留教学记录。管理员账号受保护，不能在列表内修改。
-- 预置学生、管理端新建或重置密码的用户，登录后必须先设置个人密码。本人可随时从头像进入「个人信息」修改密码。输入当前密码，两次输入新密码，保存后用新密码重新登录。改密、重置和停用都会使旧凭证失效。自助注册的学生沿用自选密码。
+- 所有预置账号、管理端新建或重置密码的用户，登录后必须先设置个人密码。本人可随时从头像进入「个人信息」修改密码。输入当前密码，两次输入新密码，保存后用新密码重新登录。改密、重置和停用都会使旧凭证失效。自助注册的学生沿用自选密码。
 - 临时密码和修改后的新密码去掉首尾空白后至少 8 个字符，原文最多 72 个 UTF-8 字节，不能与账号或当前密码相同。请勿将预置账号或共用的开发密码用于正式授课。
+
+### 管理班级和选课名单
+
+- **班级管理**　管理员使用唯一的班级代码和名称建班。新班级可以直接用于学生注册、管理员建号和教师开课。名称可以修改，代码保持不变。列表展示学生人数和课程数，仅允许删除未关联学生和课程的班级。
+- **选课管理**　管理员选择课程，在开课班级中按班级、选课状态、姓名或账号查找学生，确认后补选、退课或恢复选课。教师可查看本人课程的名单。学生仍可首次选修面向本班的课程，管理员退课后只能由管理员恢复。
+- **历史记录**　退课后学生不能继续查看该课任务或提交作业。教师仍能批改已交答卷，学生仍可查到已公布的成绩。退课期间截止的未交任务不计缺交，恢复选课后也不补记。停用账号可退课，补选或恢复前需先启用。
 
 ## Gate 8 全容器模式
 
 [部署教程](docs/tutorials/gate-08.md) · [验收记录](docs/verification/gate-08.md) · [CI 运行历史](https://github.com/xihemeng/CourseAndExamManagementSystem/actions)
 
-打开 Docker Desktop，使用 Linux 容器，在项目根目录运行以下 PowerShell 命令。首次生成配置需要 Python 标准库，已有本机 `.env` 可跳过第一条。请保留原密码和数据卷。若宿主机的 PostgreSQL 已占用 5432，先按[端口说明](#日常启停与端口切换)调整配置。
+打开 Docker Desktop，使用 Linux 容器，在项目根目录运行以下 PowerShell 命令。首次生成配置需要 Python 标准库，已有本机 `.env` 也请执行第一条来补齐缺失的配置。请保留原密码和数据卷。若宿主机的 PostgreSQL 已占用 5432，先按[端口说明](#日常启停与端口切换)调整配置。
 
 ```powershell
 python backend/scripts/init_dev.py
@@ -26,7 +32,7 @@ docker compose --profile full ps
 docker compose --profile full exec -T backend python -m scripts.seed --demo
 ```
 
-四项服务均应显示 healthy。打开 [课序](http://127.0.0.1:8080)，按 [Gate 7 操作步骤](#gate-7-浏览器验收)使用 `teacher1`、`student1`、`student2` 和本机 `.env` 中的 `SEED_PASSWORD` 登录，跳过手动启动后端、Vite 的步骤。重复初始化保留已有账号、课程、答卷和成绩。若 8080 已被占用，在 `.env` 设置 `WEB_PORT` 后重新执行启动命令，并相应修改浏览器地址。
+四项服务均应显示 healthy。打开 [课序](http://127.0.0.1:8080)，按 [Gate 7 操作步骤](#gate-7-浏览器验收)使用 `teacher1`、`student1`、`student2` 和[各自的密码](#gate-3-账号与登录)登录，跳过手动启动后端、Vite 的步骤。重复初始化保留已有账号、课程、答卷和成绩。若 8080 已被占用，在 `.env` 设置 `WEB_PORT` 后重新执行启动命令，并相应修改浏览器地址。
 
 - Compose 等待数据库和 Redis 健康。后端连接 `db:5432` 与 `redis:6379`，按需创建 `exam_demo`、启用并确认 `vector`、运行已有 Alembic 迁移，成功后才启动 Uvicorn。失败时用 `docker compose --profile full logs --tail 80 backend` 查看原因。
 - 前端使用 Node.js 24 构建，由 Nginx 提供静态文件和单页路由，把同源 `/api/` 请求转发给 `backend:8000`。后端不单独占用宿主机的 8000 端口。
@@ -34,7 +40,7 @@ docker compose --profile full exec -T backend python -m scripts.seed --demo
 
 ### 复验浏览器流程与附件持久化
 
-本机需要 Node.js 24 和 Edge。先按[自动复验](#自动复验)完成学生首次改密并在同一终端设置密码变量。在项目根目录执行，记录脚本输出中的**作业**路径。脚本每次新建一门验收课。
+本机需要 Node.js 24 和 Edge。先按[自动复验](#自动复验)完成师生首次改密并在同一终端设置密码变量。在项目根目录执行，记录脚本输出中的**作业**路径。脚本每次新建一门验收课。
 
 ```powershell
 $env:UI_URL = 'http://127.0.0.1:8080'
@@ -50,7 +56,7 @@ try {
 }
 ```
 
-再次出现同一份 `download verified submission-编号.bin` 表示重建后仍能下载且内容一致。只想从网页验证时，先上传一份作业附件，重建应用容器，重新登录并下载原答卷的附件核对。
+再次出现同一份 `download verified 作业答案.txt` 表示重建后仍能下载且内容一致。只想从网页验证时，先上传一份作业附件，重建应用容器，重新登录并下载原答卷的附件核对。
 
 ### 切换到宿主机开发与 CI
 
@@ -141,7 +147,7 @@ try {
 pytest -q
 ```
 
-两次 `current` 都应显示 `a26b71fc3204 (head)`，两次 `check` 都应显示 `No new upgrade operations detected.`。以后打开新终端，启动容器后进入 `backend/`，激活虚拟环境即可运行 `pytest -q`。退出时用 `deactivate`，再用 `Set-Location ..` 回到项目根目录。
+两次 `current` 都应显示 `b2d687c14f61 (head)`，两次 `check` 都应显示 `No new upgrade operations detected.`。以后打开新终端，启动容器后进入 `backend/`，激活虚拟环境即可运行 `pytest -q`。退出时用 `deactivate`，再用 `Set-Location ..` 回到项目根目录。
 
 **日常启动不需要回滚。** 初始迁移的 `downgrade()` 会删除业务表及其中全部记录。本次仅在空测试库做过回滚与重建，见[实际输出](docs/verification/gate-02.md)。想练习如何撤销一次写入，可以运行[教程中的事务实验](docs/tutorials/gate-02.md)。
 
@@ -170,12 +176,12 @@ uvicorn app.main:app --reload --port 8000
 | `teacher2` | 李老师 | teacher | 无 |
 | `admin` | 管理员 | admin | 无 |
 
-在本机编辑器打开项目根目录的 `.env`，查看首次初始化账号时的 `SEED_PASSWORD`。五个本地演示账号共用这个初始密码。修改环境变量再运行脚本不会重置已建账号。请勿把密码、令牌或 Swagger 自动生成的带授权请求头的命令发给他人。
+在本机项目根目录的 `.env` 查看各自的初始密码。学生使用 `SEED_PASSWORD`，管理员使用 `SEED_ADMIN_PASSWORD`，两位教师分别使用 `SEED_TEACHER1_PASSWORD`、`SEED_TEACHER2_PASSWORD`。三位教职工的初始密码必须各不相同、与学生密码不同且至少 12 个字符。修改环境变量再运行脚本不会重置已建账号。请勿把密码、令牌或 Swagger 自动生成的带授权请求头的命令发给他人。
 
 ### 在 Swagger 中验证
 
 1. 打开 [接口文档](http://127.0.0.1:8000/docs)，展开 `GET /api/v1/auth/me`，点击 **Try it out → Execute**。未登录返回 401。
-2. 点页面上方 **Authorize**，输入 `student1` 和当前密码，首次使用初始密码。点击 **Authorize → Close**。若 `GET /api/v1/auth/me` 返回 `must_change_password=true`，先调用 `POST /api/v1/auth/password`，然后 **Logout** 并用新密码重新授权。其他预置学生也须执行此步骤。
+2. 点页面上方 **Authorize**，输入 `student1` 和当前密码，首次使用初始密码。点击 **Authorize → Close**。若 `GET /api/v1/auth/me` 返回 `must_change_password=true`，先调用 `POST /api/v1/auth/password`，然后 **Logout** 并用新密码重新授权。其他预置账号也须执行此步骤。
 3. 再执行 `GET /api/v1/auth/me`，应返回 200、`student1`、`student`、`C01` 和“一班”。从授权窗口点 **Logout** 再换用 `teacher1`，应看到 `teacher` 和三个为 `null` 的班级字段。
 4. 需要试注册时，展开 `POST /api/v1/auth/register`，填写未使用的 `username`、`name`、自选 `password` 与有效 `class_code`，点击 **Execute**。成功返回 201 并在开发库保留这个学生，之后用新账号授权。若只想练习且不留数据，运行下方测试。
 
@@ -265,7 +271,7 @@ student1 在 `POST /assignments/{id}/submissions` 的 `id` 填任务 ID。此接
 ### 4. 教师阅卷、统一公布、学生查分
 
 1. teacher1 对两个任务分别执行 `POST /assignments/{id}/close`。返回 `closed`，实际截止时间为 `effective_ends_at`。已经自然截止的任务可跳过此步。此后交卷或更新作业均返回 409。
-2. teacher1 执行 `GET /assignments/{id}/submissions`。作业名单中 student1 为 `submitted`，student2 为 `missing`。一班测试只有 student1。填 `class_id` 可按班查看。用列表的 **submission_id** 请求 `GET /submissions/{id}` 查看答卷。若 `has_attachment=true`，可用 `GET /submissions/{id}/attachment` 下载。下载名为 `submission-答卷ID.bin`，示例文本可用记事本打开。
+2. teacher1 执行 `GET /assignments/{id}/submissions`。作业名单中 student1 为 `submitted`，student2 为 `missing`。一班测试只有 student1。填 `class_id` 可按班查看。用列表的 **submission_id** 请求 `GET /submissions/{id}` 查看答卷。若 `has_attachment=true`，可用 `GET /submissions/{id}/attachment` 下载。新上传的附件保留原文件名和扩展名，路径及不适用的文件名字符会被清理。旧附件没有原名记录时仍下载为 `submission-答卷ID.bin`。
 3. teacher1 对两份答卷分别执行 `POST /submissions/{id}/grade`。路径填写**答卷 ID**，请求体为下表的 JSON 数组，仍要替换题目 ID。逐题得分最多两位小数，空题评 0 分。未公布前允许重新批改。
 4. teacher1 执行 `GET /assignments/{id}/grades?class_id=一班ID`，核对总分。二班作业应为 `missing` 且总分为 `null`。此时 student1 查 `GET /students/me/grades` 还看不到这两项，查询本人答卷能看到 `graded`，总分、评分时间、逐题得分和正误均为 `null`。
 5. teacher1 对每个任务分别执行 `POST /assignments/{id}/publish-grades`，成功为 204，响应体为空。任务至少要有一份答卷，且已提交的答卷全部批改完成。未交学生不阻塞公布。再次批改或公布返回 409。
@@ -353,7 +359,7 @@ exam_demo: added 2 classes, 23 users, 2 courses, 20 enrollments, 6 assignments, 
 exam_demo: added 0 classes, 0 users, 0 courses, 0 enrollments, 0 assignments, 0 submissions
 ```
 
-初始密码见本机 `.env` 的 `SEED_PASSWORD`。登录方法见 [Gate 3](#在-swagger-中验证)。主课为 **Python 程序设计**，对照课为 **数据处理基础**。
+初始密码见[账号说明](#gate-3-账号与登录)。登录方法见 [Gate 3](#在-swagger-中验证)。主课为 **Python 程序设计**，对照课为 **数据处理基础**。
 
 | 账号 | 身份和用法 |
 | --- | --- |
@@ -410,7 +416,7 @@ H3、T2 在首次生成后 90 天到期。保留 `student1` 和 `c01_10` 的两�
 
 - `POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB` 用于 PostgreSQL 首次初始化。`POSTGRES_PORT` 决定 Docker 映射到 Windows 的端口，缺省为 `5432`。后端和 Alembic 从项目根目录的 `.env` 读取 `postgresql+psycopg` 连接串，同名环境变量优先。
 - 默认 `APP_ENV=development`。设为 `test` 时只使用 `TEST_DATABASE_URL`，缺失、空值、与开发库同名或指向 `exam_demo` 都会停止。pytest 在收集用例前自动设为 `test`，每个数据库用例结束时回滚。切换环境应在启动 Python 进程前完成。
-- `JWT_SECRET` 使用初始化脚本生成的随机密钥，至少 32 个字符。`JWT_EXPIRE_MINUTES` 默认为 60 分钟。`SEED_PASSWORD` 只用于创建演示账号。密码不能全为空白、含空字符或超过 72 个 UTF-8 字节。
+- `JWT_SECRET` 使用初始化脚本生成的随机密钥，至少 32 个字符。`JWT_EXPIRE_MINUTES` 默认为 60 分钟。`SEED_PASSWORD` 用于初始化学生和识别升级前仍使用共用密码的预置账号。密码不能全为空白、含空字符或超过 72 个 UTF-8 字节。
 - 请妥善保留本机 `.env`。Git 只跟踪 `.env.example`。已有数据卷沿用初始化时的数据库密码，单独修改或重新生成 `.env` 无法替服务器改密。遇到密码不符，先检查原配置和同名系统环境变量。
 
 ## 日常启停与端口切换
@@ -475,7 +481,7 @@ npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-分别在三个新标签页输入 [课序](http://127.0.0.1:5173) 的地址，用 `teacher1`、`student1`、`student2` 及各自当前密码登录。首次使用本机 `.env` 的 `SEED_PASSWORD`，按提示修改后重新登录。每个标签页独立保存登录状态。点击头像可查看资料、改密、退出。也可用 C01 或 C02 注册学生。
+分别在三个新标签页输入 [课序](http://127.0.0.1:5173) 的地址，用 `teacher1`、`student1`、`student2` 及各自当前密码登录。首次使用本机 `.env` 中[对应的初始密码](#gate-3-账号与登录)，按提示修改后重新登录。每个标签页独立保存登录状态。点击头像可查看资料、改密、退出。也可用 C01 或 C02 注册学生。
 
 1. 教师在“课程管理”新建课程，勾选一班和二班保存。两名学生分别打开“可选课程”，确认选课。教师在“学生名单”切换班级核对。
 2. **作业**。教师进入课程，新建全课作业，保留默认时段，输入题目 1+1、知识点“加法”和分值 10。保存草稿，核对满分后发布。student1 进入课程提交 2，再改为 3、选择附件并更新作业。核对回执与下载文件。重交时未选择附件会移除旧文件。
@@ -485,11 +491,12 @@ npm run dev -- --host 127.0.0.1
 
 ### 自动复验
 
-先在网页分别完成 `student1`、`student2` 首次改密。在运行脚本的 PowerShell 7 终端执行下列命令。若教师也改过密码，请同样设置 `TEACHER1_PASSWORD`。脚本不会代替用户重置密码。验收后关闭该终端即可清除进程变量。
+先在网页分别完成 `student1`、`student2`、`teacher1` 首次改密。在运行脚本的 PowerShell 7 终端执行下列命令。脚本不会代替用户重置密码。验收后关闭该终端即可清除进程变量。
 
 ```powershell
 $env:STUDENT1_PASSWORD = Read-Host "student1 当前密码" -MaskInput
 $env:STUDENT2_PASSWORD = Read-Host "student2 当前密码" -MaskInput
+$env:TEACHER1_PASSWORD = Read-Host "teacher1 当前密码" -MaskInput
 ```
 
 在已安装 Edge 的本机另开终端，进入 `frontend/`，保持上述两个服务运行。**只对演示库运行浏览器脚本**。脚本先核对 Gate 6 的原始课程名和 H1、T1、D1 样例，再通过网页新增带时间戳的课程、选课记录、任务、答卷和附件。这些演练记录会保留。若已改名或修改样例，请按上面的手工步骤验证。

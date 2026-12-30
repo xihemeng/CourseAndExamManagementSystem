@@ -25,7 +25,9 @@ def _answers_as_text(schema: dict) -> None:
     schema.pop("contentMediaType", None)
 
 
-@router.post("/assignments/{id}/submissions", summary="学生提交完整答案，作业重交时一并替换附件")
+@router.post(
+    "/assignments/{id}/submissions", summary="学生提交完整答案，作业重交时一并替换附件"
+)
 def submit(
     id: ResourceId,
     db: Database,
@@ -40,10 +42,20 @@ def submit(
     confirmed: Annotated[bool, Form(description="测试交卷时必须确认，锁定后无法修改")] = False,
     file: Annotated[UploadFile | None, File(description="仅作业可选")] = None,
 ) -> SubmissionInfo:
-    return submissions.submit(db, student, id, answers, confirmed, file.file if file else None)
+    return submissions.submit(
+        db,
+        student,
+        id,
+        answers,
+        confirmed,
+        file.file if file else None,
+        file.filename if file else None,
+    )
 
 
-@router.get("/assignments/{id}/submissions/me", summary="学生查看自己的答卷，成绩公布前不返回评分")
+@router.get(
+    "/assignments/{id}/submissions/me", summary="学生查看自己的答卷，成绩公布前不返回评分"
+)
 def mine(id: ResourceId, db: Database, student: Student) -> SubmissionInfo:
     return submissions.mine(db, student, id)
 
@@ -73,9 +85,10 @@ def detail(id: ResourceId, db: Database, teacher: Teacher) -> SubmissionInfo:
     },
 )
 def download(id: ResourceId, db: Database, user: Participant) -> FileResponse:
+    path, name = submissions.attachment(db, user, id)
     return FileResponse(
-        submissions.attachment(db, user, id),
-        filename=f"submission-{id}.bin",
+        path,
+        filename=name,
         media_type="application/octet-stream",
         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
     )
@@ -88,7 +101,9 @@ def grade(
     return submissions.grade(db, teacher, id, scores)
 
 
-@router.post("/assignments/{id}/publish-grades", status_code=204, summary="公布并锁定全任务成绩")
+@router.post(
+    "/assignments/{id}/publish-grades", status_code=204, summary="公布并锁定全任务成绩"
+)
 def publish_grades(id: ResourceId, db: Database, teacher: Teacher) -> None:
     submissions.publish_grades(db, teacher, id)
 

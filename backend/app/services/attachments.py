@@ -1,5 +1,6 @@
 import logging
 import re
+import unicodedata
 from pathlib import Path
 from shutil import copyfileobj
 from typing import BinaryIO
@@ -10,6 +11,26 @@ from app.core.errors import NotFound
 
 UPLOADS = ROOT / "backend" / "uploads"
 logger = logging.getLogger(__name__)
+
+
+def safe_name(name: str | None) -> str | None:
+    """Keep the original basename only. Storage always uses a separate UUID."""
+    base = (name or "").replace("\\", "/").split("/")[-1]
+    base = "".join(
+        "_" if unicodedata.category(c) in {"Cc", "Cf"} or c in '<>:"|?*' else c for c in base
+    )
+    base = base.strip().rstrip(" .")
+    if not base or base in {".", ".."}:
+        return None
+    if re.fullmatch(r"(?i:con|prn|aux|nul|com[1-9]|lpt[1-9])", base.split(".")[0]):
+        base = "_" + base
+    # Leave room for the original extension on filesystems with a 255-byte limit.
+    if len(base.encode()) > 240:
+        suffix = Path(base).suffix
+        if len(suffix.encode()) > 60:
+            suffix = ""
+        base = base.encode()[: 240 - len(suffix.encode())].decode(errors="ignore") + suffix
+    return base
 
 
 def _path(key: str) -> Path:

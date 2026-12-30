@@ -5,7 +5,7 @@ import argparse
 from sqlalchemy.orm import Session
 
 from app.core.config import DEMO_DATABASE, SeedSettings, Settings
-from app.core.security import hash_password, validate_password
+from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models import User
 from app.repositories import users
@@ -22,12 +22,8 @@ ACCOUNTS = (
 
 
 def _seed_accounts(
-    db: Session, password: str, *, include_demo: bool = False
+    db: Session, credentials: SeedSettings, *, include_demo: bool = False
 ) -> tuple[int, int, dict[str, User]]:
-    validate_password(password)
-    if password == "REPLACE_SEED_PASSWORD":
-        raise ValueError("Set SEED_PASSWORD before creating development accounts.")
-
     class_ids = {}
     people = {}
     added_classes = added_users = 0
@@ -43,6 +39,11 @@ def _seed_accounts(
         class_id = class_ids[code] if code else None
         person = users.find_user(db, username)
         if person is None:
+            password = (
+                credentials.seed_password.get_secret_value()
+                if role == "student"
+                else credentials.staff_password(username)
+            )
             person = users.insert_user(
                 db,
                 username=username,
@@ -53,7 +54,7 @@ def _seed_accounts(
             )
             if person is None:
                 raise ValueError(f"Concurrent registration of {username}. No changes saved.")
-            person.must_change_password = role == "student"
+            person.must_change_password = True
             added_users += 1
         elif (person.role, person.class_id) != (role, class_id):
             raise ValueError(f"Conflicting role or class for {username}. No changes saved.")
@@ -61,15 +62,15 @@ def _seed_accounts(
     return added_classes, added_users, people
 
 
-def seed_base(db: Session, password: str) -> tuple[int, int]:
+def seed_base(db: Session, credentials: SeedSettings) -> tuple[int, int]:
     with db.begin():
-        classes, accounts, _ = _seed_accounts(db, password)
+        classes, accounts, _ = _seed_accounts(db, credentials)
         return classes, accounts
 
 
-def seed_demo(db: Session, password: str) -> dict[str, int]:
+def seed_demo(db: Session, credentials: SeedSettings) -> dict[str, int]:
     with db.begin():
-        classes, accounts, people = _seed_accounts(db, password, include_demo=True)
+        classes, accounts, people = _seed_accounts(db, credentials, include_demo=True)
         return {"classes": classes, "users": accounts, **demo.seed_courses(db, people)}
 
 
@@ -77,7 +78,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--base", action="store_true", help="create base accounts")
-    mode.add_argument("--demo", action="store_true", help="seed courses and papers in exam_demo")
+    mode.add_argument(
+        "--demo", action="store_true", help="seed courses and papers in exam_demo"
+    )
     args = parser.parse_args()
     settings = Settings()
     if settings.app_env != "development":
@@ -86,11 +89,11 @@ def main() -> None:
         raise SystemExit(f"--demo requires DATABASE_URL to point to {DEMO_DATABASE}.")
     try:
         with SessionLocal() as db:
-            password = SeedSettings().seed_password.get_secret_value()
+            credentials = SeedSettings()
             if args.demo:
-                added = seed_demo(db, password)
+                added = seed_demo(db, credentials)
             else:
-                classes, accounts = seed_base(db, password)
+                classes, accounts = seed_base(db, credentials)
                 added = {"classes": classes, "users": accounts}
     except ValueError as error:
         raise SystemExit(str(error)) from None

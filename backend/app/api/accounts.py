@@ -11,15 +11,58 @@ from app.schemas.auth import (
     Role,
     UserProfile,
 )
-from app.schemas.courses import ClassInfo, ResourceId
+from app.schemas.courses import (
+    ClassCreate,
+    ClassInfo,
+    ClassOverview,
+    ClassRename,
+    CourseInfo,
+    ResourceId,
+    RosterChange,
+    RosterStudent,
+)
 from app.services import auth, courses
 
 router = APIRouter(prefix="/admin", tags=["账号管理"])
 
 
-@router.get("/classes", summary="查询学生可选班级")
-def classes(db: Database, admin: Admin) -> list[ClassInfo]:
-    return courses.classes(db)
+@router.get("/classes", summary="查看班级、学生人数和开课数")
+def classes(db: Database, admin: Admin) -> list[ClassOverview]:
+    return courses.class_overview(db)
+
+
+@router.post("/classes", status_code=201, summary="新建班级")
+def create_class(data: ClassCreate, db: Database, admin: Admin) -> ClassInfo:
+    return courses.create_class(db, data)
+
+
+@router.patch("/classes/{id}", summary="修改班级名称")
+def rename_class(id: ResourceId, data: ClassRename, db: Database, admin: Admin) -> ClassInfo:
+    return courses.rename_class(db, id, data)
+
+
+@router.delete("/classes/{id}", status_code=204, summary="删除未使用的班级")
+def delete_class(id: ResourceId, db: Database, admin: Admin) -> None:
+    courses.delete_class(db, id)
+
+
+@router.get("/courses", summary="查询全部课程及开课班级")
+def all_courses(db: Database, admin: Admin) -> list[CourseInfo]:
+    return courses.list_courses(db, admin)
+
+
+@router.get("/courses/{id}/students", summary="查看开课范围内学生的选课状态")
+def roster(id: ResourceId, db: Database, admin: Admin) -> list[RosterStudent]:
+    return courses.roster(db, id)
+
+
+@router.post(
+    "/courses/{id}/students/{student_id}", status_code=204, summary="补选、退课或恢复选课"
+)
+def change_roster(
+    id: ResourceId, student_id: ResourceId, data: RosterChange, db: Database, admin: Admin
+) -> None:
+    courses.change_roster(db, id, student_id, data)
 
 
 @router.get("/accounts", summary="按账号、姓名、班级和角色查询")

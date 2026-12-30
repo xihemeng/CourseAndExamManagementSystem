@@ -13,6 +13,22 @@ os.environ["JWT_EXPIRE_MINUTES"] = "60"
 
 
 @pytest.fixture
+def credentials():
+    from app.core.config import SeedSettings
+
+    def build(password):
+        return SeedSettings(
+            _env_file=None,
+            seed_password=password,
+            seed_admin_password="initial-admin-test",
+            seed_teacher1_password="initial-teacher1-test",
+            seed_teacher2_password="initial-teacher2-test",
+        )
+
+    return build
+
+
+@pytest.fixture
 def db_session() -> Iterator[Session]:
     from app.core.config import Settings
     from app.db.session import SessionLocal, engine

@@ -36,6 +36,7 @@ class SubmissionInfo(BaseModel):
     status: SubmissionStatus
     submitted_at: datetime
     has_attachment: bool
+    file_name: str | None
     total_score: float | None
     graded_at: datetime | None
     answers: list[AnswerInfo]

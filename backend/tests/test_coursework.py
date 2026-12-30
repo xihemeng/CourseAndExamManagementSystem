@@ -3,6 +3,7 @@
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -40,7 +41,11 @@ class School:
         response = self.client.request(
             method, "/api/v1" + path, headers=self.headers.get(who, {}), **kwargs
         )
-        assert response.status_code == expected, (path, response.status_code, response.text[:300])
+        assert response.status_code == expected, (
+            path,
+            response.status_code,
+            response.text[:300],
+        )
         if expected != 204:
             return response.json()
 
@@ -97,7 +102,9 @@ class School:
             {"question_id": a["question_id"], "score": value}
             for a, value in zip(paper["answers"], points, strict=True)
         ]
-        return self.call(who, "POST", f"/submissions/{paper['id']}/grade", expected, json=scores)
+        return self.call(
+            who, "POST", f"/submissions/{paper['id']}/grade", expected, json=scores
+        )
 
 
 @pytest.fixture
@@ -262,7 +269,9 @@ def test_test_requires_confirmation_and_preserves_first_answers(lesson, db_sessi
     s.submit(task, 409, who="bob")
 
 
-def test_homework_replaces_answers_and_file_atomically(lesson, db_session, tmp_path, monkeypatch):
+def test_homework_replaces_answers_and_file_atomically(
+    lesson, db_session, tmp_path, monkeypatch
+):
     s = lesson
     s.time = START
     task = s.task()
@@ -271,11 +280,13 @@ def test_homework_replaces_answers_and_file_atomically(lesson, db_session, tmp_p
     sid = first["id"]
     attachment = f"/api/v1/submissions/{sid}/attachment"
     assert first["has_attachment"] and "file_path" not in first
+    assert first["file_name"] == "练习.txt"
     assert len(list(tmp_path.iterdir())) == 1
     for who in ("alice", "teacher"):
         response = s.client.get(attachment, headers=s.headers[who])
         assert response.content == b"original"
         assert "attachment" in response.headers["content-disposition"]
+        assert unquote(response.headers["content-disposition"]).endswith("练习.txt")
     for who in ("bob", "other"):
         assert s.client.get(attachment, headers=s.headers[who]).status_code == 403
     s.call("bob", "GET", f"/submissions/{sid}", 403)
@@ -302,6 +313,7 @@ def test_homework_replaces_answers_and_file_atomically(lesson, db_session, tmp_p
     assert s.client.get(attachment, headers=s.headers["teacher"]).content == b"new"
     final = s.submit(task, texts=("7", ""))
     assert not final["has_attachment"] and not list(tmp_path.iterdir())
+    assert final["file_name"] is None
     assert s.client.get(attachment, headers=s.headers["alice"]).status_code == 404
     assert db_session.scalar(select(func.count()).select_from(Submission)) == 1
     assert db_session.scalar(select(func.count()).select_from(SubmissionAnswer)) == 2
@@ -404,7 +416,9 @@ def test_release_requires_complete_grading_and_hides_unreleased_scores(lesson, k
     assert s.call("alice", "GET", "/students/me/grades") == []
     roster = s.call("teacher", "GET", path + "/submissions")
     assert {r["username"]: r["status"] for r in roster} == {
-        "alice": "graded", "bob": "submitted", "late": "missing"
+        "alice": "graded",
+        "bob": "submitted",
+        "late": "missing",
     }
     assert all("total_score" not in r for r in roster)
     group = s.call("teacher", "GET", path + f"/grades?class_id={s.groups['A']}")
@@ -440,7 +454,9 @@ def test_draft_can_replace_questions_and_clear_its_target(lesson):
         {**QUESTIONS[0], "max_score": 0.1},
     ]
     edited = s.call(
-        "teacher", "PATCH", path,
+        "teacher",
+        "PATCH",
+        path,
         json={"questions": changed, "type": "test", "target_class_id": None},
     )
     assert edited["target_class_id"] is None and edited["type"] == "test"
@@ -482,3 +498,92 @@ def test_openapi_describes_form_answers_and_course_patch():
         )
         assert response.status_code == 200
         assert "PATCH" in response.headers["access-control-allow-methods"]
+
+
+def test_admin_class_management(school):
+    s = school
+    url = "/admin/classes"
+    data = {"name": "软件工程一班", "code": "SE01"}
+    for who in ("teacher", "alice"):
+        s.call(who, "POST", url, 403, json=data)
+        s.call(who, "DELETE", f"{url}/{s.groups['A']}", 403)
+        s.call(who, "PATCH", f"{url}/{s.groups['A']}", 403, json={"name": "一班"})
+    s.call("admin", "POST", url, 422, json={**data, "code": "  "})
+    group = s.call("admin", "POST", url, 201, json=data)
+    s.call("admin", "POST", url, 409, json=data)
+    path = f"{url}/{group['id']}"
+    s.call("admin", "PATCH", path, json={"name": "新班级"})
+    assert s.call("teacher", "GET", "/classes")[-1]["name"] == "新班级"
+    s.call("admin", "DELETE", path, 204)
+    s.call("admin", "DELETE", f"{url}/{s.groups['A']}", 409)
+    group = s.call("admin", "POST", url, 201, json=data)
+    s.groups["D"] = group["id"]
+    s.course("D")
+    s.call("admin", "DELETE", f"{url}/{group['id']}", 409)
+    rows = s.call("admin", "GET", url)
+    assert rows[-1]["course_count"] == 1 and rows[0]["student_count"] == 2
+
+
+def test_admin_only_roster_adjustments(lesson):
+    s = lesson
+    assert s.call("admin", "GET", "/admin/courses")[0]["id"] == s.course_id
+    url = f"/admin/courses/{s.course_id}/students"
+    roster = s.call("admin", "GET", url)
+    assert {r["username"]: r["status"] for r in roster} == {
+        "alice": "enrolled",
+        "bob": "available",
+        "late": "available",
+    }
+    for who in ("teacher", "alice", "other"):
+        s.call(who, "GET", url, 403)
+        for action in ("add", "restore", "withdraw"):
+            s.call(who, "POST", f"{url}/{s.users['alice']}", 403, json={"action": action})
+    for who, status in (("outsider", 403), ("teacher", 404), ("bob", 204), ("bob", 409)):
+        s.call("admin", "POST", f"{url}/{s.users[who]}", status, json={"action": "add"})
+    assert len(s.call("teacher", "GET", f"/courses/{s.course_id}/students")) == 2
+    assert s.call("bob", "GET", "/courses")[0]["enrolled"]
+
+
+def test_withdrawal_keeps_papers_and_excludes_absent_deadlines(lesson):
+    s = lesson
+    url = f"/admin/courses/{s.course_id}/students/{s.users['alice']}"
+    s.time = START
+    task = s.task()
+    missed = s.task()
+    paper = s.submit(task, file=b"history")
+    path = f"/assignments/{task['id']}"
+    other = f"/assignments/{missed['id']}"
+    s.time += timedelta(minutes=5)
+    s.call("admin", "POST", url, 204, json={"action": "withdraw"})
+    s.call("admin", "POST", url, 409, json={"action": "withdraw"})
+    s.enroll(expected=403)
+    assert s.call("alice", "GET", "/courses") == s.call("alice", "GET", "/assignments") == []
+    assert s.call("teacher", "GET", f"/courses/{s.course_id}/students") == []
+    s.call("alice", "GET", path, 403)
+    s.call("alice", "GET", f"/submissions/{paper['id']}/attachment", 403)
+    s.submit(task, 403)
+    s.time = END + TICK
+    assert s.call("teacher", "GET", other + "/grades") == []
+    assert len(s.call("teacher", "GET", path + "/grades")) == 1
+    s.grade(paper)
+    s.call("teacher", "POST", path + "/publish-grades", 204)
+    assert s.call("alice", "GET", "/students/me/grades")[0]["total_score"] == 8.75
+    s.call("admin", "POST", url, 204, json={"action": "restore"})
+    assert s.call("teacher", "GET", other + "/grades") == []
+    assert s.call("alice", "GET", other)["submission_status"] == "not_required"
+    assert s.call("alice", "GET", path + "/submissions/me")["file_name"] == "练习.txt"
+    assert s.call("alice", "GET", "/courses")[0]["enrolled"]
+
+
+def test_safe_attachment_name_and_legacy_fallback(lesson, db_session):
+    assert attachments.safe_name("C:\\folder\\试卷 1.docx") == "试卷 1.docx"
+    assert attachments.safe_name("..") is None
+    assert attachments.safe_name("a\n标记.pdf") == "a_标记.pdf"
+    s = lesson
+    s.time = START
+    sid = s.submit(s.task(), file=b"old")["id"]
+    db_session.get(Submission, sid).file_name = None
+    db_session.commit()
+    response = s.client.get(f"/api/v1/submissions/{sid}/attachment", headers=s.headers["alice"])
+    assert response.content == b"old"
+    assert f"submission-{sid}.bin" in response.headers["content-disposition"]

@@ -1,12 +1,14 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 ResourceId = Annotated[int, Field(gt=0, le=2_147_483_647)]
 Name = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00]+$"),
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00]+$"
+    ),
 ]
 
 
@@ -21,7 +23,9 @@ class CourseCreate(Input):
 
 class CourseUpdate(Input):
     name: Name | None = None
-    class_ids: list[ResourceId] = Field(default_factory=list, description="仅新增，保留原开课班级")
+    class_ids: list[ResourceId] = Field(
+        default_factory=list, description="仅新增，保留原开课班级"
+    )
 
     @model_validator(mode="after")
     def check_changes(self):
@@ -37,6 +41,42 @@ class ClassInfo(BaseModel):
     id: int
     code: str
     name: str
+
+
+class ClassRename(Input):
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]+$"
+        ),
+    ]
+
+
+class ClassCreate(ClassRename):
+    code: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=32, pattern=r"^[^\s\x00]+$"
+        ),
+    ]
+
+
+class ClassOverview(ClassInfo):
+    student_count: int
+    course_count: int
+
+
+class RosterStudent(BaseModel):
+    student_id: int
+    username: str
+    name: str
+    class_id: int
+    is_active: bool
+    status: Literal["available", "enrolled", "withdrawn"]
+
+
+class RosterChange(Input):
+    action: Literal["add", "withdraw", "restore"]
 
 
 class CourseInfo(BaseModel):

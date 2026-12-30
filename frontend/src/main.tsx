@@ -17,6 +17,8 @@ import {
   TrendingUp,
   UserRound,
   UsersRound,
+  School,
+  ListChecks,
   ChevronDown,
   FileCheck,
 } from "lucide-react";
@@ -29,6 +31,8 @@ import { Grades, Review } from "./Papers";
 import "./style.css";
 const Analytics = lazy(() => import("./Analytics"));
 const Accounts = lazy(() => import("./Accounts"));
+const Classes = lazy(() => import("./Classes"));
+const Enrollments = lazy(() => import("./Enrollments"));
 const logo = (
   <strong>
     <Layers size={34} color="#5046dc" />
@@ -129,7 +133,11 @@ function Home({ user: u }: { user: S["UserProfile"] }) {
   const teacher = u.role === "teacher",
     admin = u.role === "admin";
   const menu = admin
-    ? ([["accounts", "账号管理", UsersRound]] as const)
+    ? ([
+        ["accounts", "账号管理", UsersRound],
+        ["classes", "班级管理", School],
+        ["enrollments", "选课管理", ListChecks],
+      ] as const)
     : ([
         ["courses", teacher ? "课程管理" : "我的课程", GraduationCap],
         ["tasks", "作业与测试", ClipboardCheck],
@@ -189,7 +197,11 @@ function Home({ user: u }: { user: S["UserProfile"] }) {
               }
             />
             {admin ? (
-              <Route path="/accounts" element={<Accounts />} />
+              <>
+                <Route path="/accounts" element={<Accounts />} />
+                <Route path="/classes" element={<Classes />} />
+                <Route path="/enrollments" element={<Enrollments />} />
+              </>
             ) : (
               <>
                 <Route

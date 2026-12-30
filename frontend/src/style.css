@@ -258,6 +258,23 @@ dialog::backdrop {
 .account-search button {
   border: 1px solid transparent;
 }
+.roster-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 115px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid #e2e6ef;
+}
+.roster-row small {
+  margin: 0;
+}
+.roster-row button {
+  justify-self: start;
+}
+.link.danger {
+  color: #b23142;
+}
 .account,
 .accounts-heading {
   display: grid;
@@ -270,6 +287,7 @@ dialog::backdrop {
   padding: 12px;
   border-bottom: 1px solid #e2e6ef;
 }
+.roster-header,
 .accounts-heading {
   color: #515c74;
   background: #f5f7fc;
@@ -278,6 +296,18 @@ dialog::backdrop {
   margin: 0;
 }
 @media (max-width: 760px) {
+  .roster-row {
+    font-size: 15px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: 0;
+    gap: 6px 12px;
+  }
+  .roster-row > :nth-child(even) {
+    justify-self: end;
+  }
+  .roster-header {
+    display: none;
+  }
   .accounts-heading {
     display: none;
   }

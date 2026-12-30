@@ -38,7 +38,9 @@ async function login(username) {
   await p.getByLabel("账号").fill(username);
   const password =
     process.env[username.toUpperCase() + "_PASSWORD"] ||
-    process.env.SEED_PASSWORD;
+    (username.startsWith("student")
+      ? process.env.SEED_PASSWORD
+      : process.env["SEED_" + username.toUpperCase() + "_PASSWORD"]);
   await p.getByLabel("密码").fill(password);
   await click(p, "登录");
   await p
@@ -188,6 +190,8 @@ async function attachment(p) {
     click(p, "下载附件"),
   ]);
   expect(await readFile(await d.path(), "utf8")).toBe("gate7");
+  if (!process.env.CHECK_PATH)
+    expect(d.suggestedFilename()).toBe("作业答案.txt");
   console.log("download verified", d.suggestedFilename());
 }
 try {
@@ -267,7 +271,7 @@ try {
         await see(s, "作业提交回执");
         await s.locator("textarea").fill("3");
         await s.locator("[type=file]").setInputFiles({
-          name: "answer.txt",
+          name: "作业答案.txt",
           mimeType: "text/plain",
           buffer: Buffer.from("gate7"),
         });

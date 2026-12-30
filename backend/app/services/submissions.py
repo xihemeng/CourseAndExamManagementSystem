@@ -39,6 +39,7 @@ def _detail(db: Session, paper: Submission, *, visible: bool) -> SubmissionInfo:
         status=paper.status,
         submitted_at=paper.submitted_at,
         has_attachment=paper.file_path is not None,
+        file_name=paper.file_name,
         total_score=paper.total_score if visible else None,
         graded_at=paper.graded_at if visible else None,
         answers=[_answer(a, q, visible) for a, q in repo.answers(db, paper.id)],
@@ -58,6 +59,7 @@ def submit(
     answers: list[AnswerInput],
     confirmed: bool,
     file: BinaryIO | None,
+    file_name: str | None = None,
 ) -> SubmissionInfo:
     new_file = old_file = None
     try:
@@ -84,6 +86,7 @@ def submit(
             new_file = attachments.store(file) if file is not None else None
             paper.submitted_at = now
             paper.file_path = new_file
+            paper.file_name = attachments.safe_name(file_name) if new_file else None
             repo.save_answers(db, paper, {a.question_id: a.answer_text for a in answers})
             result = _detail(db, paper, visible=False)
     except Exception:
@@ -117,7 +120,7 @@ def detail(db: Session, teacher: User, paper_id: int) -> SubmissionInfo:
     return _detail(db, paper, visible=True)
 
 
-def attachment(db: Session, user: User, paper_id: int) -> Path:
+def attachment(db: Session, user: User, paper_id: int) -> tuple[Path, str]:
     paper = _get_paper(db, paper_id)
     if user.role == "teacher":
         assignments.owned_task(db, user, paper.assignment_id)
@@ -126,7 +129,7 @@ def attachment(db: Session, user: User, paper_id: int) -> Path:
             raise Forbidden("只能下载本人提交的附件")
         task = assignments.get_task(db, paper.assignment_id)
         assignments.check_student(db, user, task)
-    return attachments.download(paper.file_path)
+    return attachments.download(paper.file_path), paper.file_name or f"submission-{paper.id}.bin"
 
 
 def roster(

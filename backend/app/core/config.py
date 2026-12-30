@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -43,6 +43,31 @@ class AuthSettings(ProjectSettings):
 
 class SeedSettings(ProjectSettings):
     seed_password: SecretStr
+    seed_admin_password: SecretStr
+    seed_teacher1_password: SecretStr
+    seed_teacher2_password: SecretStr
+
+    @model_validator(mode="after")
+    def distinct_credentials(self):
+        values = [self.seed_password.get_secret_value()]
+        for username in ("admin", "teacher1", "teacher2"):
+            value = self.staff_password(username)
+            if len(value.strip()) < 12 or value.strip().casefold() == username:
+                raise ValueError("Staff initial passwords must contain at least 12 characters")
+            values.append(value)
+        if len(set(values)) != len(values) or any(
+            not p.strip() or p.startswith("REPLACE_") or "\0" in p or len(p.encode()) > 72
+            for p in values
+        ):
+            raise ValueError("Invalid or shared seed credentials. Check the SEED_* settings.")
+        return self
+
+    def staff_password(self, username: str) -> str:
+        return {
+            "admin": self.seed_admin_password,
+            "teacher1": self.seed_teacher1_password,
+            "teacher2": self.seed_teacher2_password,
+        }[username].get_secret_value()
 
 
 class Settings(ProjectSettings):

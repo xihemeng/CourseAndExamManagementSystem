@@ -77,6 +77,7 @@ class Submission(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     file_path: Mapped[str | None] = mapped_column(Text)
+    file_name: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), server_default="submitted")
     total_score: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     graded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

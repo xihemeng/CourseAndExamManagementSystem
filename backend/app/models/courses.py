@@ -11,6 +11,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import TSTZMULTIRANGE, MultiRange
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -80,6 +81,9 @@ class Enrollment(Base):
     enrolled_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Deadlines during a completed withdrawal must not become missing work on return.
+    absences: Mapped[MultiRange[datetime]] = mapped_column(TSTZMULTIRANGE, server_default="{}")
 
 
 class CourseMaterial(Base):

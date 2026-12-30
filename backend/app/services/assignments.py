@@ -76,11 +76,15 @@ def _info(
     task: Assignment,
     now: datetime,
     max_score: Decimal | None,
-    enrolled_at: datetime | None = None,
+    enrollment: Enrollment | None = None,
     submitted: str | None = None,
 ) -> AssignmentInfo:
-    if enrolled_at is not None and submitted is None:
-        submitted = "missing" if enrolled_at < deadline(task) else "not_required"
+    if enrollment is not None and submitted is None:
+        end = deadline(task)
+        required = enrollment.enrolled_at < end and not any(
+            end in gap for gap in enrollment.absences
+        )
+        submitted = "missing" if required else "not_required"
     return AssignmentInfo(
         id=task.id,
         course_id=task.course_id,
@@ -100,7 +104,11 @@ def _info(
 
 
 def list_tasks(
-    db: Session, user: User, course_id: int | None, kind: TaskType | None, status: TaskStatus | None
+    db: Session,
+    user: User,
+    course_id: int | None,
+    kind: TaskType | None,
+    status: TaskStatus | None,
 ) -> list[AssignmentInfo]:
     now = common.now()
     return [
@@ -113,14 +121,14 @@ def list_tasks(
 def _detail(
     db: Session, task: Assignment, student: User | None = None, now: datetime | None = None
 ) -> AssignmentDetail:
-    enrolled_at = submitted = None
+    enrollment = submitted = None
     if student is not None:
-        enrolled_at = check_student(db, student, task).enrolled_at
+        enrollment = check_student(db, student, task)
         paper = paper_repo.for_student(db, task.id, student.id)
         submitted = paper.status if paper else None
     items = repo.questions(db, task.id)
     points = sum((q.max_score for q in items), Decimal(0))
-    info = _info(task, now or common.now(), points, enrolled_at, submitted)
+    info = _info(task, now or common.now(), points, enrollment, submitted)
     if student is not None and info.status == "scheduled":
         items = []
     return AssignmentDetail(**info.model_dump(), questions=items)
@@ -158,7 +166,9 @@ def create(db: Session, teacher: User, data: AssignmentCreate) -> AssignmentDeta
         return _save(db, teacher, task, data.questions)
 
 
-def update(db: Session, teacher: User, task_id: int, data: AssignmentUpdate) -> AssignmentDetail:
+def update(
+    db: Session, teacher: User, task_id: int, data: AssignmentUpdate
+) -> AssignmentDetail:
     with common.transaction(db):
         task = owned_task(db, teacher, task_id, "update")
         if task.published_at is not None:
